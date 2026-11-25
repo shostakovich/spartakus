@@ -1,0 +1,72 @@
+import Foundation
+import Testing
+@testable import StrainCore
+
+@Suite("Metrics engine")
+struct MetricsEngineTests {
+    let engine = MetricsEngine(settings: MetricsSettings(), timeZone: Fixtures.utc)
+    let day = LocalDate(year: 2026, month: 11, day: 20)
+    let bounds = HeartRateBounds(max: 185, resting: 50)
+
+    func samples(_ source: DataSource, from iso: String, minutes: Int, every step: TimeInterval, bpm: Double, prefix: String) -> [HeartRateSample] {
+        let start = Fixtures.date(iso)
+        return (0..<Int(Double(minutes) * 60 / step)).map {
+            HeartRateSample(ref: SourceRef(source: source, recordID: "\(prefix)\($0)"), timestamp: start.addingTimeInterval(Double($0) * step), bpm: bpm)
+        }
+    }
+
+    @Test func sameRideFromThreeSourcesCountsOnce() {
+        let watch = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
+        let garmin = Fixtures.workout(.garminViaHealthKit, "g", "cycling", "2026-11-20T08:00:30Z", "2026-11-20T09:00:00Z")
+        let oura = Fixtures.workout(.ouraAPI, "o", "cycling", "2026-11-20T08:03:00Z", "2026-11-20T08:58:00Z")
+        let watchHR = samples(.appleWatch, from: "2026-11-20T08:00:00Z", minutes: 60, every: 5, bpm: 140, prefix: "w")
+        let garminHR = samples(.garminViaHealthKit, from: "2026-11-20T08:00:00Z", minutes: 60, every: 1, bpm: 140, prefix: "g")
+        let ouraHR = samples(.ouraAPI, from: "2026-11-20T08:00:00Z", minutes: 60, every: 300, bpm: 140, prefix: "o")
+
+        let single = engine.compute(day: day, workouts: [watch], heartRates: watchHR, overrides: [], bounds: bounds)
+        let triple = engine.compute(day: day, workouts: [watch, garmin, oura], heartRates: watchHR + garminHR + ouraHR, overrides: [], bounds: bounds)
+
+        #expect(triple.workouts.count == 1)
+        #expect(triple.workouts[0].cluster.members.count == 3)
+        #expect(abs(triple.strain.trimp - single.strain.trimp) < 0.5)
+        #expect(abs(triple.workouts[0].strain.trimp - single.workouts[0].strain.trimp) < 0.5)
+    }
+
+    @Test func splitWorkoutKeepsHeartRateCountedOnce() {
+        let watch = Fixtures.workout(.appleWatch, "w", "running", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
+        let oura = Fixtures.workout(.ouraAPI, "o", "running", "2026-11-20T08:01:00Z", "2026-11-20T09:00:00Z")
+        let hr = samples(.appleWatch, from: "2026-11-20T08:00:00Z", minutes: 60, every: 5, bpm: 150, prefix: "w")
+            + samples(.ouraAPI, from: "2026-11-20T08:00:00Z", minutes: 60, every: 300, bpm: 150, prefix: "o")
+
+        let merged = engine.compute(day: day, workouts: [watch, oura], heartRates: hr, overrides: [], bounds: bounds)
+        let split = engine.compute(day: day, workouts: [watch, oura], heartRates: hr, overrides: [.detach(member: oura.ref, from: [watch.ref])], bounds: bounds)
+
+        #expect(merged.workouts.count == 1)
+        #expect(split.workouts.count == 2)
+        #expect(abs(split.strain.trimp - merged.strain.trimp) < 0.001)
+    }
+
+    @Test func workoutsBelongToTheDayTheyStartIn() {
+        let lateRide = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T23:30:00Z", "2026-11-21T00:30:00Z")
+
+        let today = engine.compute(day: day, workouts: [lateRide], heartRates: [], overrides: [], bounds: bounds)
+        let tomorrow = engine.compute(day: day.adding(days: 1), workouts: [lateRide], heartRates: [], overrides: [], bounds: bounds)
+
+        #expect(today.workouts.count == 1)
+        #expect(tomorrow.workouts.isEmpty)
+    }
+
+    @Test func dashboardCombinesRecoveryLoadAndTarget() {
+        let nights = (0...30).map { Fixtures.night(.ouraAPI, day.adding(days: -$0).description, hrv: 50 + Double($0 % 4), lowestHR: 50 + Double($0 % 3)) }
+        let loads = (1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
+
+        let dashboard = engine.dashboard(day: day, workouts: [], heartRates: [], overrides: [], nights: nights, loads: loads)
+
+        #expect(dashboard.recovery.score != nil)
+        #expect(dashboard.night?.recovery.ref.source == .ouraAPI)
+        #expect(dashboard.sleepPerformance == 100)
+        #expect(dashboard.load?.trimp == 0)
+        #expect(dashboard.bounds.resting == 51)
+        #expect(dashboard.target.range.lowerBound > 0)
+    }
+}

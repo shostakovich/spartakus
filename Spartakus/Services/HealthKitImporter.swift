@@ -1,0 +1,182 @@
+import Foundation
+import HealthKit
+import StrainCore
+
+/// Workouts and heart rate use anchored queries (incremental, with deletions). Sleep, HRV, resting HR and
+/// active energy are derived per night/day, so they are re-read for a trailing window and replaced.
+final class HealthKitImporter: SourceImporter, @unchecked Sendable {
+    let id = "healthkit"
+
+    private let store: HKHealthStore
+    private let timeZone: TimeZone
+    private let initialHistoryDays: Int
+    private let overlapDays: Int
+    private let pageSize = 20_000
+
+    static var readTypes: Set<HKObjectType> {
+        [
+            HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
+            HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
+        ]
+    }
+
+    static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+
+    init(store: HKHealthStore = HKHealthStore(), timeZone: TimeZone = .current, initialHistoryDays: Int = 120, overlapDays: Int = 3) {
+        self.store = store
+        self.timeZone = timeZone
+        self.initialHistoryDays = initialHistoryDays
+        self.overlapDays = overlapDays
+    }
+
+    func requestAuthorization() async throws {
+        try await store.requestAuthorization(toShare: [], read: Self.readTypes)
+    }
+
+    func importChanges(since anchor: SyncAnchor?) async throws -> ImportResult {
+        let now = Date()
+        let historyStart = LocalDate(now, in: timeZone).adding(days: -initialHistoryDays).startDate(in: timeZone)
+        let windowStart = anchor?.lastSync.map { LocalDate($0, in: timeZone).adding(days: -overlapDays).startDate(in: timeZone) } ?? historyStart
+        let window = DateInterval(start: windowStart, end: max(now, windowStart))
+        let healthKitSources = Set(DataSource.allCases.filter(\.isHealthKit))
+        var tokens = anchor?.tokens ?? [:]
+        var batch = ImportBatch()
+
+        let workouts = try await anchored(.workout(HKQuery.predicateForSamples(withStart: historyStart, end: nil)), key: "workout", tokens: &tokens)
+        batch.workouts = workouts.added.map(map)
+        batch.deleted += workouts.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+
+        let heartRateType = HKQuantityType(.heartRate)
+        let heartRates = try await anchored(.quantitySample(type: heartRateType, predicate: HKQuery.predicateForSamples(withStart: historyStart, end: nil)), key: "heartRate", tokens: &tokens)
+        batch.heartRates = heartRates.added.map(mapHeartRate)
+        batch.deleted += heartRates.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+
+        if anchor == nil {
+            let full = DateInterval(start: historyStart, end: now)
+            batch.replacing += [
+                ReplaceScope(sources: healthKitSources, kind: .workout, interval: full),
+                ReplaceScope(sources: healthKitSources, kind: .heartRate, interval: full),
+            ]
+        }
+
+        batch.nights = try await nights(in: window)
+        batch.activities = try await activeEnergy(in: window)
+        batch.replacing += [
+            ReplaceScope(sources: healthKitSources, kind: .night, interval: window),
+            ReplaceScope(sources: healthKitSources, kind: .activity, interval: window),
+        ]
+        return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: now))
+    }
+
+    // MARK: Anchored queries
+
+    private func anchored<Sample: HKSample>(_ predicate: HKSamplePredicate<Sample>, key: String, tokens: inout [String: Data]) async throws
+        -> (added: [Sample], deleted: [HKDeletedObject]) {
+        var anchor = tokens[key].flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+        var added: [Sample] = []
+        var deleted: [HKDeletedObject] = []
+        while true {
+            let descriptor = HKAnchoredObjectQueryDescriptor(predicates: [predicate], anchor: anchor, limit: pageSize)
+            let result = try await descriptor.result(for: store)
+            added += result.addedSamples
+            deleted += result.deletedObjects
+            anchor = result.newAnchor
+            if result.addedSamples.count + result.deletedObjects.count < pageSize { break }
+        }
+        if let anchor {
+            tokens[key] = try NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
+        }
+        return (added, deleted)
+    }
+
+    // MARK: Window queries
+
+    private func samples<Sample: HKSample>(_ predicate: HKSamplePredicate<Sample>) async throws -> [Sample] {
+        try await HKSampleQueryDescriptor(predicates: [predicate], sortDescriptors: [SortDescriptor(\.startDate)]).result(for: store)
+    }
+
+    private func nights(in window: DateInterval) async throws -> [NightlyRecovery] {
+        let extended = HKQuery.predicateForSamples(withStart: window.start.addingTimeInterval(-86_400), end: window.end)
+        let sleep = try await samples(.categorySample(type: HKCategoryType(.sleepAnalysis), predicate: extended))
+        let hrv = try await samples(.quantitySample(type: HKQuantityType(.heartRateVariabilitySDNN), predicate: extended))
+        let resting = try await samples(.quantitySample(type: HKQuantityType(.restingHeartRate), predicate: extended))
+        let heartRate = try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: sleepWindows(sleep)))
+
+        let bpm = HKUnit.count().unitDivided(by: .minute())
+        return SleepSessionBuilder(timeZone: timeZone).nights(
+            sleep: sleep.compactMap(mapSleep),
+            hrv: hrv.map { raw($0, unit: .secondUnit(with: .milli)) },
+            restingHeartRate: resting.map { raw($0, unit: bpm) },
+            heartRate: heartRate.map { raw($0, unit: bpm) }
+        )
+        .filter { window.contains($0.sleepEnd) }
+    }
+
+    private func sleepWindows(_ sleep: [HKCategorySample]) -> NSPredicate {
+        let byNight = Dictionary(grouping: sleep) { LocalDate($0.endDate, in: timeZone) }
+        let windows = byNight.values.map { samples in
+            HKQuery.predicateForSamples(withStart: samples.map(\.startDate).min(), end: samples.map(\.endDate).max())
+        }
+        return windows.isEmpty ? HKQuery.predicateForSamples(withStart: .distantPast, end: .distantPast) : NSCompoundPredicate(orPredicateWithSubpredicates: windows)
+    }
+
+    private func activeEnergy(in window: DateInterval) async throws -> [DailyActivity] {
+        let firstDay = LocalDate(window.start, in: timeZone)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: HKQuantityType(.activeEnergyBurned), predicate: HKQuery.predicateForSamples(withStart: firstDay.startDate(in: timeZone), end: window.end)),
+            options: .cumulativeSum, anchorDate: firstDay.startDate(in: timeZone), intervalComponents: DateComponents(day: 1)
+        )
+        let collection = try await descriptor.result(for: store)
+        return collection.statistics().compactMap { statistics in
+            guard let sum = statistics.sumQuantity() else { return nil }
+            let day = LocalDate(statistics.startDate, in: timeZone)
+            return DailyActivity(ref: SourceRef(source: .otherHealthKit, recordID: "activeEnergy|\(day)"), day: day,
+                                 activeEnergyKcal: sum.doubleValue(for: .kilocalorie()))
+        }
+    }
+
+    // MARK: Mapping
+
+    private func sourceInfo(_ sample: HKSample) -> HealthKitSourceInfo {
+        HealthKitSourceInfo(bundleID: sample.sourceRevision.source.bundleIdentifier, productType: sample.sourceRevision.productType)
+    }
+
+    private func map(_ workout: HKWorkout) -> Workout {
+        let info = sourceInfo(workout)
+        let distanceTypes: [HKQuantityTypeIdentifier] = [.distanceWalkingRunning, .distanceCycling, .distanceSwimming, .distanceDownhillSnowSports]
+        let distance = distanceTypes.lazy.compactMap { workout.statistics(for: HKQuantityType($0))?.sumQuantity()?.doubleValue(for: .meter()) }.first
+        return Workout(
+            ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: workout.uuid.uuidString),
+            activityName: workout.workoutActivityType.name,
+            category: workout.workoutActivityType.category,
+            start: workout.startDate, end: workout.endDate,
+            timeZoneIdentifier: workout.metadata?[HKMetadataKeyTimeZone] as? String,
+            energyKcal: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()),
+            distanceMeters: distance, sourceBundleID: info.bundleID
+        )
+    }
+
+    private func mapHeartRate(_ sample: HKQuantitySample) -> HeartRateSample {
+        let info = sourceInfo(sample)
+        return HeartRateSample(
+            ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
+            timestamp: sample.startDate, bpm: sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute())),
+            context: .allDay, sourceBundleID: info.bundleID
+        )
+    }
+
+    private func mapSleep(_ sample: HKCategorySample) -> RawSleepSample? {
+        let stage: SleepStage
+        switch HKCategoryValueSleepAnalysis(rawValue: sample.value) {
+        case .inBed: stage = .inBed
+        case .awake: stage = .awake
+        case .asleepCore, .asleepDeep, .asleepREM, .asleepUnspecified: stage = .asleep
+        default: return nil
+        }
+        return RawSleepSample(uuid: sample.uuid.uuidString, start: sample.startDate, end: sample.endDate, stage: stage, source: sourceInfo(sample))
+    }
+
+    private func raw(_ sample: HKQuantitySample, unit: HKUnit) -> RawQuantitySample {
+        RawQuantitySample(uuid: sample.uuid.uuidString, start: sample.startDate, value: sample.quantity.doubleValue(for: unit), source: sourceInfo(sample))
+    }
+}

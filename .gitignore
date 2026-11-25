@@ -1,0 +1,6 @@
+.build/
+StrainCore/.build/
+StrainCore/.swiftpm/
+xcuserdata/
+*.xcuserstate
+.DS_Store

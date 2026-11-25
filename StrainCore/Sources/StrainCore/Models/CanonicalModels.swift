@@ -1,0 +1,121 @@
+import Foundation
+
+public struct Workout: Identifiable, Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var activityName: String
+    public var category: ActivityCategory
+    public var start: Date
+    public var end: Date
+    public var timeZoneIdentifier: String?
+    public var energyKcal: Double?
+    public var distanceMeters: Double?
+    public var sourceBundleID: String?
+
+    public init(
+        ref: SourceRef, activityName: String, category: ActivityCategory? = nil,
+        start: Date, end: Date, timeZoneIdentifier: String? = nil,
+        energyKcal: Double? = nil, distanceMeters: Double? = nil, sourceBundleID: String? = nil
+    ) {
+        self.ref = ref
+        self.activityName = activityName
+        self.category = category ?? .fromName(activityName)
+        self.start = start
+        self.end = max(end, start)
+        self.timeZoneIdentifier = timeZoneIdentifier
+        self.energyKcal = energyKcal
+        self.distanceMeters = distanceMeters
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var id: SourceRef { ref }
+    public var source: DataSource { ref.source }
+    public var duration: TimeInterval { end.timeIntervalSince(start) }
+    public var interval: DateInterval { DateInterval(start: start, end: end) }
+
+    public func localDay(fallback: TimeZone) -> LocalDate {
+        let zone = timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? fallback
+        return LocalDate(start, in: zone)
+    }
+}
+
+public enum HeartRateContext: String, Codable, Sendable, Hashable {
+    case workout
+    case allDay
+    case rest
+}
+
+public struct HeartRateSample: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var timestamp: Date
+    public var bpm: Double
+    public var context: HeartRateContext
+    public var sourceBundleID: String?
+
+    public init(ref: SourceRef, timestamp: Date, bpm: Double, context: HeartRateContext = .allDay, sourceBundleID: String? = nil) {
+        self.ref = ref
+        self.timestamp = timestamp
+        self.bpm = bpm
+        self.context = context
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
+}
+
+public enum HRVMetric: String, Codable, Sendable, Hashable {
+    case rmssd
+    case sdnn
+}
+
+public struct NightlyRecovery: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var night: LocalDate
+    public var sleepStart: Date
+    public var sleepEnd: Date
+    public var sleepDuration: TimeInterval
+    public var timeInBed: TimeInterval?
+    public var hrv: Double?
+    public var hrvMetric: HRVMetric
+    public var hrvSeries: [Double]
+    public var lowestHeartRate: Double?
+    public var averageHeartRate: Double?
+    public var temperatureDeviation: Double?
+    public var sourceBundleID: String?
+
+    public init(
+        ref: SourceRef, night: LocalDate, sleepStart: Date, sleepEnd: Date, sleepDuration: TimeInterval,
+        timeInBed: TimeInterval? = nil, hrv: Double? = nil, hrvMetric: HRVMetric = .rmssd, hrvSeries: [Double] = [],
+        lowestHeartRate: Double? = nil, averageHeartRate: Double? = nil, temperatureDeviation: Double? = nil,
+        sourceBundleID: String? = nil
+    ) {
+        self.ref = ref
+        self.night = night
+        self.sleepStart = sleepStart
+        self.sleepEnd = sleepEnd
+        self.sleepDuration = sleepDuration
+        self.timeInBed = timeInBed
+        self.hrv = hrv
+        self.hrvMetric = hrvMetric
+        self.hrvSeries = hrvSeries
+        self.lowestHeartRate = lowestHeartRate
+        self.averageHeartRate = averageHeartRate
+        self.temperatureDeviation = temperatureDeviation
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
+}
+
+public struct DailyActivity: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var day: LocalDate
+    public var activeEnergyKcal: Double?
+    public var steps: Int?
+
+    public init(ref: SourceRef, day: LocalDate, activeEnergyKcal: Double?, steps: Int? = nil) {
+        self.ref = ref
+        self.day = day
+        self.activeEnergyKcal = activeEnergyKcal
+        self.steps = steps
+    }
+}
