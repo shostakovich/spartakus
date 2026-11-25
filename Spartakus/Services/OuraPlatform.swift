@@ -82,33 +82,58 @@ final class SystemWebAuthenticator: NSObject, WebAuthenticating, ASWebAuthentica
 
     func authenticate(url: URL, callbackScheme: String) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            Task { @MainActor in
-                let session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callback, error in
-                    Task { @MainActor in self.session = nil }
-                    if let callback {
-                        continuation.resume(returning: callback)
-                    } else {
-                        continuation.resume(throwing: error ?? ASWebAuthenticationSessionError(.canceledLogin))
-                    }
+            let once = ResumeOnce(continuation)
+            // AuthenticationServices calls this on a background queue, so it must not inherit main-actor isolation.
+            let completion: @Sendable (URL?, (any Error)?) -> Void = { callback, error in
+                Task { @MainActor in self.session = nil }
+                if let callback {
+                    once.resume(with: .success(callback))
+                } else {
+                    once.resume(with: .failure(error ?? ASWebAuthenticationSessionError(.canceledLogin)))
                 }
+            }
+            Task { @MainActor in
+                let session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme), completionHandler: completion)
                 session.presentationContextProvider = self
                 self.session = session
                 if !session.start() {
                     self.session = nil
-                    continuation.resume(throwing: ASWebAuthenticationSessionError(.presentationContextInvalid))
+                    once.resume(with: .failure(ASWebAuthenticationSessionError(.presentationContextInvalid)))
                 }
             }
         }
     }
 
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        MainActor.assumeIsolated {
-            #if canImport(UIKit)
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first.map { UIWindow(windowScene: $0) } ?? ASPresentationAnchor()
-            #else
-            return NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first ?? ASPresentationAnchor()
-            #endif
+    nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        if Thread.isMainThread {
+            return MainActor.assumeIsolated { Self.keyWindow() }
         }
+        return DispatchQueue.main.sync { MainActor.assumeIsolated { Self.keyWindow() } }
+    }
+
+    @MainActor private static func keyWindow() -> ASPresentationAnchor {
+        #if canImport(UIKit)
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first.map { UIWindow(windowScene: $0) } ?? ASPresentationAnchor()
+        #else
+        return NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first ?? ASPresentationAnchor()
+        #endif
+    }
+}
+
+private final class ResumeOnce: @unchecked Sendable {
+    private var continuation: CheckedContinuation<URL, any Error>?
+    private let lock = NSLock()
+
+    init(_ continuation: CheckedContinuation<URL, any Error>) {
+        self.continuation = continuation
+    }
+
+    func resume(with result: Result<URL, any Error>) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        lock.unlock()
+        pending?.resume(with: result)
     }
 }
