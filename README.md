@@ -33,6 +33,11 @@ xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'platform
 ./scripts/test-core.sh        # = swift test in StrainCore
 ```
 
+To install on this Mac without a developer certificate, run `./scripts/install-mac.sh`. It builds Release, signs
+ad hoc with `Config/Spartakus-macOS-local.entitlements` (sandbox + network, no HealthKit, which macOS refuses
+for ad-hoc builds) and copies the app to `/Applications`. Without a provisioning profile the data protection
+keychain is unavailable, so the Oura token falls back to the login keychain.
+
 If `xcode-select` points at the Command Line Tools, prefix with
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (or run `sudo xcode-select -s /Applications/Xcode.app`).
 

@@ -17,42 +17,55 @@ struct KeychainItem: Sendable {
     let service: String
     let account: String
 
-    private var query: [String: Any] {
+    private func query(dataProtection: Bool) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: true,
+            kSecUseDataProtectionKeychain as String: dataProtection,
         ]
     }
 
     func read() throws -> Data? {
-        var query = query
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw KeychainError(status: status) }
-        return result as? Data
+        try withFallback { dataProtection in
+            var query = query(dataProtection: dataProtection)
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status == errSecItemNotFound { return (errSecSuccess, nil) }
+            return (status, result as? Data)
+        }
     }
 
     func write(_ data: Data) throws {
-        let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
+        try withFallback { dataProtection in
+            let query = query(dataProtection: dataProtection)
+            let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+            guard status == errSecItemNotFound else { return (status, ()) }
             var item = query
             item[kSecValueData as String] = data
             item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            let addStatus = SecItemAdd(item as CFDictionary, nil)
-            guard addStatus == errSecSuccess else { throw KeychainError(status: addStatus) }
-        } else if status != errSecSuccess {
-            throw KeychainError(status: status)
+            return (SecItemAdd(item as CFDictionary, nil), ())
         }
     }
 
     func delete() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw KeychainError(status: status) }
+        try withFallback { dataProtection in
+            let status = SecItemDelete(query(dataProtection: dataProtection) as CFDictionary)
+            return (status == errSecItemNotFound ? errSecSuccess : status, ())
+        }
+    }
+
+    /// Builds without a provisioning profile (ad-hoc signed Mac installs) may not use the data protection
+    /// keychain; they fall back to the login keychain.
+    private func withFallback<T>(_ operation: (Bool) -> (OSStatus, T)) throws -> T {
+        var (status, value) = operation(true)
+        #if os(macOS)
+        if status == errSecMissingEntitlement { (status, value) = operation(false) }
+        #endif
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+        return value
     }
 }
 
