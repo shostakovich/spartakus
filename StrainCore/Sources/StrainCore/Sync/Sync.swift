@@ -5,6 +5,7 @@ public enum RecordKind: String, Codable, Sendable, CaseIterable {
     case heartRate
     case night
     case activity
+    case vital
 }
 
 /// Records of `sources` and `kind` inside the window that are not part of the batch get deleted.
@@ -25,21 +26,23 @@ public struct ImportBatch: Sendable, Hashable {
     public var heartRates: [HeartRateSample]
     public var nights: [NightlyRecovery]
     public var activities: [DailyActivity]
+    public var vitals: [VitalSample]
     public var deleted: [Deletion]
     public var replacing: [ReplaceScope]
 
     public init(workouts: [Workout] = [], heartRates: [HeartRateSample] = [], nights: [NightlyRecovery] = [],
-                activities: [DailyActivity] = [], deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
+                activities: [DailyActivity] = [], vitals: [VitalSample] = [], deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
         self.workouts = workouts
         self.heartRates = heartRates
         self.nights = nights
         self.activities = activities
+        self.vitals = vitals
         self.deleted = deleted
         self.replacing = replacing
     }
 
     public var recordCount: Int {
-        workouts.count + heartRates.count + nights.count + activities.count + deleted.count
+        workouts.count + heartRates.count + nights.count + activities.count + vitals.count + deleted.count
     }
 
     public func affectedDays(in timeZone: TimeZone) -> Set<LocalDate> {
@@ -51,6 +54,7 @@ public struct ImportBatch: Sendable, Hashable {
         heartRates.forEach { days.insert(LocalDate($0.timestamp, in: timeZone)) }
         nights.forEach { days.insert($0.night) }
         activities.forEach { days.insert($0.day) }
+        vitals.forEach { days.insert($0.day) }
         replacing.forEach { add($0.interval) }
         return days
     }

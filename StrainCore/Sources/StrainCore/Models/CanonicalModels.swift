@@ -119,3 +119,33 @@ public struct DailyActivity: Hashable, Codable, Sendable {
         self.steps = steps
     }
 }
+
+public enum VitalKind: String, Codable, Sendable, CaseIterable {
+    /// HealthKit `walkingHeartRateAverage`, bpm.
+    case walkingHeartRate
+    /// HealthKit `heartRateRecoveryOneMinute`: drop in bpm one minute after exercise (positive).
+    case heartRateRecovery
+    /// HealthKit `vo2Max`, ml/(kg·min).
+    case vo2Max
+}
+
+/// A single slow-moving value (a few per day at most), used for trends.
+public struct VitalSample: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var kind: VitalKind
+    public var date: Date
+    public var day: LocalDate
+    public var value: Double
+    public var sourceBundleID: String?
+
+    public init(ref: SourceRef, kind: VitalKind, date: Date, day: LocalDate, value: Double, sourceBundleID: String? = nil) {
+        self.ref = ref
+        self.kind = kind
+        self.date = date
+        self.day = day
+        self.value = value
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
+}

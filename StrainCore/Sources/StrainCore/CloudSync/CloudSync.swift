@@ -21,12 +21,15 @@ public struct DayRecords: Sendable {
     public var nights: [NightlyRecovery]
     public var activities: [DailyActivity]
     public var heartRates: [HeartRateSample]
+    public var vitals: [VitalSample]
 
-    public init(workouts: [Workout] = [], nights: [NightlyRecovery] = [], activities: [DailyActivity] = [], heartRates: [HeartRateSample] = []) {
+    public init(workouts: [Workout] = [], nights: [NightlyRecovery] = [], activities: [DailyActivity] = [],
+                heartRates: [HeartRateSample] = [], vitals: [VitalSample] = []) {
         self.workouts = workouts
         self.nights = nights
         self.activities = activities
         self.heartRates = heartRates
+        self.vitals = vitals
     }
 }
 
@@ -59,6 +62,7 @@ public struct CloudImporter: SourceImporter {
             batch.nights += package.nights
             batch.activities += package.activities
             batch.heartRates += package.unpackedHeartRates
+            batch.vitals += package.vitals
             batch.replacing += RecordKind.allCases.map {
                 ReplaceScope(sources: Set(DataSource.allCases), kind: $0, interval: package.interval)
             }
@@ -95,7 +99,7 @@ public struct PackageUploader: Sendable {
         for day in candidates {
             let records = try await local.dayRecords(for: day, timeZone: timeZone)
             let package = DayPackage(day: day, timeZone: timeZone, workouts: records.workouts, nights: records.nights,
-                                     activities: records.activities, heartRates: records.heartRates)
+                                     activities: records.activities, heartRates: records.heartRates, vitals: records.vitals)
             let encoded = try DayPackageCodec.encode(package)
             if force || known[day] != encoded.hash { pending.append(encoded) }
         }

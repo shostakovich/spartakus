@@ -9,8 +9,28 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
     public var trimp = TRIMPConfig()
     public var recovery = RecoveryConfig()
     public var load = TrainingLoadConfig()
+    public var medication = MedicationSettings()
 
     public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case profile, workoutPriority, nightlyPriority, referenceTRIMP, referenceStrain, trimp, recovery, load, medication
+    }
+
+    /// Settings saved by older versions lack newer fields; those get their defaults.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let defaults = MetricsSettings()
+        profile = try container.decodeIfPresent(UserProfile.self, forKey: .profile) ?? defaults.profile
+        workoutPriority = try container.decodeIfPresent(SourcePriority.self, forKey: .workoutPriority) ?? defaults.workoutPriority
+        nightlyPriority = try container.decodeIfPresent(SourcePriority.self, forKey: .nightlyPriority) ?? defaults.nightlyPriority
+        referenceTRIMP = try container.decodeIfPresent(Double.self, forKey: .referenceTRIMP) ?? defaults.referenceTRIMP
+        referenceStrain = try container.decodeIfPresent(Double.self, forKey: .referenceStrain) ?? defaults.referenceStrain
+        trimp = try container.decodeIfPresent(TRIMPConfig.self, forKey: .trimp) ?? defaults.trimp
+        recovery = try container.decodeIfPresent(RecoveryConfig.self, forKey: .recovery) ?? defaults.recovery
+        load = try container.decodeIfPresent(TrainingLoadConfig.self, forKey: .load) ?? defaults.load
+        medication = try container.decodeIfPresent(MedicationSettings.self, forKey: .medication) ?? defaults.medication
+    }
 
     public var scale: StrainScale { StrainScale(referenceTRIMP: referenceTRIMP, referenceStrain: referenceStrain) }
 }
@@ -36,6 +56,20 @@ public struct Dashboard: Hashable, Sendable {
     public var target: StrainTarget
     public var load: TrainingLoadPoint?
     public var bounds: HeartRateBounds
+    /// The medication segment the day lies in (`.unbounded` without phases).
+    public var segment: PhaseSegment = .unbounded
+    public var maxHeartRate: MaxHeartRateEstimate = MaxHeartRateEstimate(value: 0, origin: .formula)
+    public var jump: RestingHeartRateJump?
+    /// Newest first, the selected day included.
+    public var recentNights: [NightRecoverySummary] = []
+
+    public var phase: MedicationPhase? { segment.phase }
+}
+
+public struct NightRecoverySummary: Hashable, Sendable {
+    public var day: LocalDate
+    public var night: ResolvedNight?
+    public var recovery: RecoveryResult
 }
 
 public struct WorkoutDetail: Hashable, Sendable {
@@ -58,8 +92,38 @@ public struct MetricsEngine: Sendable {
         NightlyRecoveryResolver(priority: settings.nightlyPriority).resolve(nights)
     }
 
-    public func bounds(nights: [ResolvedNight], asOf day: LocalDate) -> HeartRateBounds {
-        settings.profile.heartRateBounds(baselineResting: RestingHeartRateBaseline.estimate(from: nights, asOf: day))
+    public var schedule: MedicationSchedule { settings.medication.schedule }
+
+    private var boundsResolver: PhaseBoundsResolver {
+        PhaseBoundsResolver(profile: settings.profile, medication: settings.medication)
+    }
+
+    /// Max HR and resting HR of the medication phase `day` lies in. Without phases: the profile's max HR
+    /// and the 30-night resting HR median, as always.
+    public func bounds(nights: [ResolvedNight], asOf day: LocalDate, workoutPeaks: [WorkoutPeak] = []) -> HeartRateBounds {
+        boundsResolver.bounds(nights: nights, asOf: day, workoutPeaks: workoutPeaks)
+    }
+
+    public func heartRateProfile(nights: [ResolvedNight], asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> HeartRateProfile {
+        boundsResolver.profile(nights: nights, asOf: day, workoutPeaks: workoutPeaks)
+    }
+
+    public func recovery(for day: LocalDate, nights: [ResolvedNight]) -> RecoveryResult {
+        RecoveryCalculator(config: settings.recovery)
+            .recovery(for: day, nights: nights, sleepNeedHours: settings.profile.sleepNeedHours, medication: settings.medication)
+    }
+
+    public func restingHeartRateJump(nights: [ResolvedNight], asOf day: LocalDate) -> RestingHeartRateJump? {
+        guard settings.medication.detectRestingHeartRateJumps else { return nil }
+        return RestingHeartRateJumpDetector(config: settings.medication.config)
+            .detect(nights: nights, asOf: day, segment: schedule.segment(on: day))
+    }
+
+    /// Peak minute heart rate of each workout of a computed day, the input of the max HR estimate.
+    public func workoutPeaks(_ computation: DayComputation) -> [WorkoutPeak] {
+        computation.workouts.compactMap { summary in
+            summary.strain.maxHeartRate.map { WorkoutPeak(day: computation.strain.day, bpm: $0) }
+        }
     }
 
     public func clusters(_ workouts: [Workout], overrides: [DedupOverride]) -> [WorkoutCluster] {
@@ -84,11 +148,12 @@ public struct MetricsEngine: Sendable {
     }
 
     public func dashboard(day: LocalDate, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
-                          nights: [NightlyRecovery], loads: [DailyLoad]) -> Dashboard {
+                          nights: [NightlyRecovery], loads: [DailyLoad], workoutPeaks: [WorkoutPeak] = []) -> Dashboard {
         let resolved = resolvedNights(nights)
-        let bounds = bounds(nights: resolved, asOf: day)
+        let bounds = bounds(nights: resolved, asOf: day, workoutPeaks: workoutPeaks)
         let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: bounds)
-        let recovery = RecoveryCalculator(config: settings.recovery).recovery(for: day, nights: resolved, sleepNeedHours: settings.profile.sleepNeedHours)
+        let recovery = recovery(for: day, nights: resolved)
+        let segment = schedule.segment(on: day)
         let night = resolved.first { $0.night == day }
 
         let history = loads.filter { $0.day != day } + [DailyLoad(day: day, trimp: computation.strain.trimp)]
@@ -100,15 +165,22 @@ public struct MetricsEngine: Sendable {
         return Dashboard(
             day: day, strain: computation.strain, workouts: computation.workouts, recovery: recovery, night: night,
             sleepPerformance: night.map { min(100, 100 * $0.recovery.sleepDuration / (settings.profile.sleepNeedHours * 3600)) },
-            target: target, load: loadPoint, bounds: bounds
+            target: target, load: loadPoint, bounds: bounds, segment: segment,
+            maxHeartRate: boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks),
+            jump: restingHeartRateJump(nights: resolved, asOf: day),
+            recentNights: (0..<7).map { offset in
+                let past = day.adding(days: -offset)
+                return NightRecoverySummary(day: past, night: resolved.first { $0.night == past },
+                                            recovery: offset == 0 ? recovery : self.recovery(for: past, nights: resolved))
+            }
         )
     }
 
     public func workoutDetail(clusterID: String, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
-                              nights: [NightlyRecovery]) -> WorkoutDetail? {
+                              nights: [NightlyRecovery], workoutPeaks: [WorkoutPeak] = []) -> WorkoutDetail? {
         let allClusters = clusters(workouts, overrides: overrides)
         guard let cluster = allClusters.first(where: { $0.id == clusterID || $0.memberRefs.map(\.description).contains(clusterID) }) else { return nil }
-        let bounds = bounds(nights: resolvedNights(nights), asOf: cluster.localDay(fallback: timeZone))
+        let bounds = bounds(nights: resolvedNights(nights), asOf: cluster.localDay(fallback: timeZone), workoutPeaks: workoutPeaks)
         let minutes = heartRateMinutes(heartRates, clusters: allClusters)
         let inWorkout = minutes.filter { cluster.interval.contains($0.start) }
         return WorkoutDetail(
