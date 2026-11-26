@@ -76,6 +76,19 @@ public struct TrendCalculator: Sendable {
         )
     }
 
+    /// A vital on `day` (median of the day; heart rate recovery: the last value) and the median of the
+    /// `recentDays` before it within the same medication segment.
+    public func dayValue(_ kind: VitalKind, vitals: [VitalSample], on day: LocalDate) -> (value: Double?, baseline: Double?) {
+        let samples = vitals.filter { $0.kind == kind }
+        let today = samples.filter { $0.day == day }
+        let value = kind == .heartRateRecovery ? today.max { $0.date < $1.date }?.value : median(today.map(\.value))
+        let segment = schedule.segment(on: day)
+        let window = day.adding(days: -recentDays)...day.adding(days: -1)
+        let daily = Dictionary(grouping: samples.filter { window.contains($0.day) && segment.contains($0.day) }, by: \.day)
+            .compactMap { median($0.value.map(\.value)) }
+        return (value, daily.count >= 3 ? median(daily) : nil)
+    }
+
     struct DayValue {
         let day: LocalDate
         let value: Double

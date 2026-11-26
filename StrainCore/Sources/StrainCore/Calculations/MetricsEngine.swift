@@ -108,6 +108,17 @@ public struct MetricsEngine: Sendable {
         boundsResolver.profile(nights: nights, asOf: day, workoutPeaks: workoutPeaks)
     }
 
+    public func maxHeartRate(in segment: PhaseSegment, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
+        boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks)
+    }
+
+    /// The max HR each phase calculates with, for the phase list.
+    public func maxHeartRates(workoutPeaks: [WorkoutPeak]) -> [UUID: MaxHeartRateEstimate] {
+        Dictionary(schedule.segments.compactMap { segment in
+            segment.phase.map { ($0.id, maxHeartRate(in: segment, workoutPeaks: workoutPeaks)) }
+        }, uniquingKeysWith: { first, _ in first })
+    }
+
     public func recovery(for day: LocalDate, nights: [ResolvedNight]) -> RecoveryResult {
         RecoveryCalculator(config: settings.recovery)
             .recovery(for: day, nights: nights, sleepNeedHours: settings.profile.sleepNeedHours, medication: settings.medication)

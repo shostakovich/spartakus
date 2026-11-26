@@ -27,6 +27,8 @@ final class AppSettings {
     var ouraClientID: String { didSet { persist() } }
     /// Per device, never synced.
     var deviceRole: DeviceRole { didSet { persist() } }
+    /// The day the user answered "Nein" to a resting HR jump; jumps that started before are not shown again.
+    var dismissedJumpOn: LocalDate? { didSet { persist() } }
 
     private let defaults: UserDefaults
     private let secretItem = KeychainItem(service: "de.rocu.spartakus.oura", account: "clientSecret")
@@ -36,6 +38,7 @@ final class AppSettings {
         metrics = defaults.data(forKey: "metrics").flatMap { try? JSONDecoder().decode(MetricsSettings.self, from: $0) } ?? MetricsSettings()
         ouraClientID = defaults.string(forKey: "ouraClientID") ?? ""
         deviceRole = defaults.string(forKey: "deviceRole").flatMap(DeviceRole.init(rawValue:)) ?? DeviceRole.platformDefault
+        dismissedJumpOn = defaults.string(forKey: "dismissedJumpOn").flatMap(LocalDate.init(isoString:))
     }
 
     var ouraClientSecret: String {
@@ -54,5 +57,6 @@ final class AppSettings {
         defaults.set(try? JSONEncoder().encode(metrics), forKey: "metrics")
         defaults.set(ouraClientID, forKey: "ouraClientID")
         defaults.set(deviceRole.rawValue, forKey: "deviceRole")
+        defaults.set(dismissedJumpOn?.description, forKey: "dismissedJumpOn")
     }
 }

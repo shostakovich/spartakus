@@ -121,6 +121,37 @@ final class ActivityRecord {
 }
 
 @Model
+final class VitalRecord {
+    #Index<VitalRecord>([\.date], [\.kindRaw, \.day])
+    @Attribute(.unique) var key: String
+    var sourceRaw: String
+    var recordID: String
+    var kindRaw: String
+    var date: Date
+    var day: String
+    var value: Double
+    var sourceBundleID: String?
+
+    init(_ vital: VitalSample) {
+        key = vital.ref.description
+        sourceRaw = vital.ref.source.rawValue
+        recordID = vital.ref.recordID
+        kindRaw = vital.kind.rawValue
+        date = vital.date
+        day = vital.day.description
+        value = vital.value
+        sourceBundleID = vital.sourceBundleID
+    }
+
+    var vital: VitalSample? {
+        guard let source = DataSource(rawValue: sourceRaw), let kind = VitalKind(rawValue: kindRaw),
+              let localDay = LocalDate(isoString: day) else { return nil }
+        return VitalSample(ref: SourceRef(source: source, recordID: recordID), kind: kind, date: date, day: localDay,
+                           value: value, sourceBundleID: sourceBundleID)
+    }
+}
+
+@Model
 final class OverrideRecord {
     var sequence: Int
     var createdAt: Date
@@ -177,17 +208,20 @@ final class DailyLoadRecord {
     @Attribute(.unique) var day: String
     var trimp: Double
     var strain: Double
+    /// Peak minute heart rate of each workout that day; input of the max HR estimate. nil = not computed yet.
+    var workoutPeaks: [Double]?
 
-    init(day: LocalDate, trimp: Double, strain: Double) {
+    init(day: LocalDate, trimp: Double, strain: Double, workoutPeaks: [Double]) {
         self.day = day.description
         self.trimp = trimp
         self.strain = strain
+        self.workoutPeaks = workoutPeaks
     }
 }
 
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
-        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self,
+        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self,
         OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, UploadedPackageRecord.self,
     ]
 }

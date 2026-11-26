@@ -45,6 +45,10 @@ public struct ImportBatch: Sendable, Hashable {
         workouts.count + heartRates.count + nights.count + activities.count + vitals.count + deleted.count
     }
 
+    /// Days whose vitals changed. Kept apart from `affectedDays`: vitals reach back years and don't change
+    /// strain or load, so they only matter for day packages.
+    public var vitalDays: Set<LocalDate> { Set(vitals.map(\.day)) }
+
     public func affectedDays(in timeZone: TimeZone) -> Set<LocalDate> {
         var days = Set<LocalDate>()
         func add(_ interval: DateInterval) {
@@ -54,7 +58,6 @@ public struct ImportBatch: Sendable, Hashable {
         heartRates.forEach { days.insert(LocalDate($0.timestamp, in: timeZone)) }
         nights.forEach { days.insert($0.night) }
         activities.forEach { days.insert($0.day) }
-        vitals.forEach { days.insert($0.day) }
         replacing.forEach { add($0.interval) }
         return days
     }
@@ -96,6 +99,8 @@ public struct SyncReport: Sendable, Hashable {
     public var recordCounts: [String: Int] = [:]
     public var failures: [String: String] = [:]
     public var affectedDays: Set<LocalDate> = []
+    /// Days with changed vitals only (see `ImportBatch.vitalDays`).
+    public var vitalDays: Set<LocalDate> = []
 
     public init() {}
 }
@@ -121,6 +126,7 @@ public actor SyncCoordinator {
                 report.recordCounts[importer.id] = result.batch.recordCount
                 report.affectedDays.formUnion(result.batch.affectedDays(in: timeZone))
                 report.affectedDays.formUnion(deletedDays)
+                report.vitalDays.formUnion(result.batch.vitalDays)
             } catch {
                 report.failures[importer.id] = String(describing: error)
             }

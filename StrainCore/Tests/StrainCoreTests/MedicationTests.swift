@@ -339,3 +339,21 @@ struct MedicationTests {
         #expect(try DayPackageCodec.decode(DayPackageCodec.encode(withVitals)) == withVitals)
     }
 }
+
+@Suite("Vitals of a day")
+struct VitalDayValueTests {
+    @Test func baselineOnlyFromTheSameSegment() {
+        let day = LocalDate(year: 2026, month: 11, day: 26)
+        let samples = (0...20).map { offset in
+            VitalSample(ref: SourceRef(source: .appleWatch, recordID: "w\(offset)"), kind: .walkingHeartRate,
+                        date: day.adding(days: -offset).startDate(in: Fixtures.utc), day: day.adding(days: -offset),
+                        value: offset <= 5 ? 84 : 92)
+        }
+        let without = TrendCalculator(schedule: MedicationSchedule([])).dayValue(.walkingHeartRate, vitals: samples, on: day)
+        #expect(without.value == 84)
+        #expect(without.baseline == 92)
+        let phase = MedicationPhase(kind: .betaBlocker, start: day.adding(days: -5))
+        let with = TrendCalculator(schedule: MedicationSchedule([phase])).dayValue(.walkingHeartRate, vitals: samples, on: day)
+        #expect(with.baseline == 84)
+    }
+}

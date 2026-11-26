@@ -14,23 +14,40 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
     private let pageSize = 20_000
 
     static var readTypes: Set<HKObjectType> {
-        [
+        let base: Set<HKObjectType> = [
             HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
         ]
+        return base.union(vitalTypes.map(\.type))
     }
+
+    /// Few samples per day, read with a longer history than the rest, for trends.
+    private static let vitalTypes: [(kind: VitalKind, type: HKQuantityType, unit: HKUnit)] = [
+        (.walkingHeartRate, HKQuantityType(.walkingHeartRateAverage), HKUnit.count().unitDivided(by: .minute())),
+        (.heartRateRecovery, HKQuantityType(.heartRateRecoveryOneMinute), HKUnit.count().unitDivided(by: .minute())),
+        (.vo2Max, HKQuantityType(.vo2Max), HKUnit.literUnit(with: .milli).unitDivided(by: HKUnit.gramUnit(with: .kilo).unitMultiplied(by: .minute()))),
+    ]
 
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
-    init(store: HKHealthStore = HKHealthStore(), timeZone: TimeZone = .current, initialHistoryDays: Int = 120, overlapDays: Int = 3) {
+    private let vitalHistoryDays: Int
+
+    init(store: HKHealthStore = HKHealthStore(), timeZone: TimeZone = .current, initialHistoryDays: Int = 120,
+         vitalHistoryDays: Int = 3 * 365, overlapDays: Int = 3) {
         self.store = store
         self.timeZone = timeZone
         self.initialHistoryDays = initialHistoryDays
+        self.vitalHistoryDays = vitalHistoryDays
         self.overlapDays = overlapDays
     }
 
     func requestAuthorization() async throws {
         try await store.requestAuthorization(toShare: [], read: Self.readTypes)
+    }
+
+    /// True when some read type (e.g. one added in an update) was never asked for.
+    func needsAuthorization() async -> Bool {
+        (try? await store.statusForAuthorizationRequest(toShare: [], read: Self.readTypes)) == .shouldRequest
     }
 
     func importChanges(since anchor: SyncAnchor?) async throws -> ImportResult {
@@ -51,11 +68,22 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
         batch.heartRates = heartRates.added.map(mapHeartRate)
         batch.deleted += heartRates.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
 
+        let vitalStart = LocalDate(now, in: timeZone).adding(days: -vitalHistoryDays).startDate(in: timeZone)
+        for vital in Self.vitalTypes {
+            let key = "vital.\(vital.kind.rawValue)"
+            let result = try await anchored(.quantitySample(type: vital.type, predicate: HKQuery.predicateForSamples(withStart: vitalStart, end: nil)),
+                                            key: key, tokens: &tokens)
+            batch.vitals += result.added.map { mapVital($0, kind: vital.kind, unit: vital.unit) }
+            batch.deleted += result.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+        }
+
         if anchor == nil {
             let full = DateInterval(start: historyStart, end: now)
             batch.replacing += [
                 ReplaceScope(sources: healthKitSources, kind: .workout, interval: full),
                 ReplaceScope(sources: healthKitSources, kind: .heartRate, interval: full),
+                // Older vitals are upserted by UUID; replacing them all would mark years of days as changed.
+                ReplaceScope(sources: healthKitSources, kind: .vital, interval: full),
             ]
         }
 
@@ -162,6 +190,15 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
             ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
             timestamp: sample.startDate, bpm: sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute())),
             context: .allDay, sourceBundleID: info.bundleID
+        )
+    }
+
+    private func mapVital(_ sample: HKQuantitySample, kind: VitalKind, unit: HKUnit) -> VitalSample {
+        let info = sourceInfo(sample)
+        return VitalSample(
+            ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
+            kind: kind, date: sample.startDate, day: LocalDate(sample.startDate, in: timeZone),
+            value: sample.quantity.doubleValue(for: unit), sourceBundleID: info.bundleID
         )
     }
 

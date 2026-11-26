@@ -25,6 +25,14 @@ final class AppModel {
     private(set) var isOuraConnected = false
     private(set) var ouraTokenExpiry: Date?
     private(set) var lastUpload: (date: Date, days: Int)?
+    private(set) var workoutPeaks: [WorkoutPeak] = []
+    /// Resolved nights of the last two months, for the heart-rate settings.
+    private(set) var recentNights: [ResolvedNight] = []
+    private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
+    private(set) var trends: TrendSummary?
+    private(set) var healthNeedsAuthorization = false
+    /// The metrics settings the cached loads were computed with.
+    private(set) var appliedMetrics: MetricsSettings
     var errorMessage: String?
 
     var isHealthKitAvailable: Bool { healthKit != nil }
@@ -33,6 +41,7 @@ final class AppModel {
 
     init(container: ModelContainer, settings: AppSettings = AppSettings()) {
         self.settings = settings
+        appliedMetrics = settings.metrics
         store = DataStore(modelContainer: container)
         healthKit = HealthKitImporter.isAvailable ? HealthKitImporter() : nil
         ouraAuth = makeOuraAuth()
@@ -44,7 +53,10 @@ final class AppModel {
         }
         await pullCloudSettings()
         await refreshOuraStatus()
+        healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
         await refresh()
+        // Stores from before medication phases have no workout peaks yet; one full pass fills them in.
+        if (try? await store.hasWorkoutPeaks()) == false { await recomputeAll() }
         await sync()
     }
 
@@ -79,9 +91,12 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if isSource { await uploadPackages(changedDays: report.affectedDays.union([today, today.adding(days: -1)]), force: full) }
+        if isSource {
+            await uploadPackages(changedDays: report.affectedDays.union(report.vitalDays).union([today, today.adding(days: -1)]), force: full)
+        }
         await refreshOuraStatus()
         await refresh()
+        await refreshTrends()
     }
 
     func recomputeAll() async {
@@ -106,9 +121,67 @@ final class AppModel {
             let calculator = TrainingLoadCalculator(config: engine.settings.load)
             loadSeries = calculator.series(stored.map(\.load), through: today)
             weeklyGoal = calculator.weeklyGoal(loadSeries, today: today)
+            workoutPeaks = try await store.workoutPeaks()
+            recentNights = engine.resolvedNights(try await store.nights(from: today.adding(days: -62), through: today))
+            let vitals = try await store.vitals(from: selectedDay.adding(days: -31), through: selectedDay)
+            let trendCalculator = TrendCalculator(schedule: engine.schedule)
+            dayVitals = Dictionary(uniqueKeysWithValues: [VitalKind.walkingHeartRate, .heartRateRecovery, .vo2Max].map {
+                ($0, trendCalculator.dayValue($0, vitals: vitals, on: selectedDay))
+            })
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// All nights and vitals: only after a sync, a settings change or when Trends opens.
+    func refreshTrends() async {
+        do {
+            let nights = engine.resolvedNights(try await store.allNights())
+            trends = TrendCalculator(schedule: engine.schedule).summary(nights: nights, vitals: try await store.allVitals(), today: today)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: Heart rate & medication
+
+    var heartRateProfile: HeartRateProfile {
+        engine.heartRateProfile(nights: recentNights, asOf: today, workoutPeaks: workoutPeaks)
+    }
+
+    var currentPhase: MedicationPhase? { engine.schedule.phase(on: today) }
+
+    var phaseMaxHeartRates: [UUID: MaxHeartRateEstimate] { engine.maxHeartRates(workoutPeaks: workoutPeaks) }
+
+    /// The jump banner: only for today, and not again after "Nein" for a run that had already started.
+    var visibleJump: RestingHeartRateJump? {
+        guard selectedDay == today, let jump = dashboard?.jump else { return nil }
+        if let dismissed = settings.dismissedJumpOn, jump.since <= dismissed { return nil }
+        return jump
+    }
+
+    func dismissJump() {
+        settings.dismissedJumpOn = today
+    }
+
+    /// Adds or replaces a phase (matched by id) and recomputes right away. A new phase ends the phase
+    /// that was running when it starts.
+    func save(phase: MedicationPhase) async {
+        let isNew = !settings.metrics.medication.phases.contains { $0.id == phase.id }
+        var phases = settings.metrics.medication.phases.filter { $0.id != phase.id }
+        if isNew {
+            for index in phases.indices where phases[index].start < phase.start && (phases[index].end ?? phase.start) >= phase.start {
+                phases[index].end = phase.start.adding(days: -1)
+            }
+        }
+        phases.append(phase)
+        settings.metrics.medication.phases = phases.sorted { $0.start < $1.start }
+        await metricsChanged()
+    }
+
+    func deletePhase(id: UUID) async {
+        settings.metrics.medication.phases.removeAll { $0.id == id }
+        await metricsChanged()
     }
 
     func select(day: LocalDate) async {
@@ -152,14 +225,18 @@ final class AppModel {
 
     /// Settings changed on this device: share them and recompute.
     func metricsChanged() async {
+        guard appliedMetrics != settings.metrics else { return }
+        appliedMetrics = settings.metrics
         cloudSettings.push(metrics: settings.metrics)
         await recomputeAll()
+        await refreshTrends()
     }
 
     private func pullCloudSettings() async {
         var changed = false
         if let remote = cloudSettings.remoteMetrics, remote != settings.metrics {
             settings.metrics = remote
+            appliedMetrics = remote
             changed = true
         }
         do {
@@ -168,7 +245,10 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if changed { await recomputeAll() }
+        if changed {
+            await recomputeAll()
+            await refreshTrends()
+        }
     }
 
     func detail(clusterID: String, day: LocalDate) async -> WorkoutDetail? {
@@ -184,6 +264,7 @@ final class AppModel {
     func requestHealthAccess() async {
         do {
             try await healthKit?.requestAuthorization()
+            healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
             await sync()
         } catch {
             errorMessage = error.localizedDescription
