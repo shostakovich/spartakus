@@ -35,6 +35,14 @@ struct SpartakusApp: App {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { BackgroundScheduler.schedule(historyPending: model.history != .complete) }
         }
+        #if os(macOS)
+        Settings {
+            NavigationStack { SettingsView() }
+                .environment(model)
+                .modelContainer(container)
+                .frame(minWidth: 520, minHeight: 560)
+        }
+        #endif
     }
 
     /// Everything in the store can be re-imported (Health, Oura, iCloud), so a store that can't be opened is

@@ -31,6 +31,9 @@ final class AppModel {
     private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
     private(set) var trends: TrendSummary?
     private(set) var healthNeedsAuthorization = false
+    private(set) var journal = Journal()
+    /// Auto tags and the impact analysis over the whole history; refreshed with the trends.
+    private(set) var journalInsights: JournalInsights?
     /// The metrics settings the cached loads were computed with.
     private(set) var appliedMetrics: MetricsSettings
     var errorMessage: String?
@@ -50,8 +53,10 @@ final class AppModel {
     func start() async {
         await prepare()
         await refresh()
-        // Stores from before medication phases have no workout peaks yet; one full pass fills them in.
-        if (try? await store.hasWorkoutPeaks()) == false { await recomputeAll() }
+        // Stores from before medication phases or the journal lack workout peaks or the lowest night heart rate;
+        // one full pass fills them in.
+        if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
+        await refreshJournal()
         await sync()
     }
 
@@ -277,6 +282,52 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        await refreshJournal()
+    }
+
+    // MARK: Journal
+
+    /// The journal day Heute asks about: the day before the selected one (its tags meet this morning's recovery).
+    var journalDay: LocalDate { selectedDay.adding(days: -1) }
+
+    func refreshJournal() async {
+        let engine = engine
+        do {
+            journal = try await store.journal()
+            let input = try await store.journalInput(engine: engine)
+            journalInsights = await Task.detached(priority: .utility) { engine.journalInsights(input) }.value
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Saves a day from the journal sheet: its tags count from now on, unpicked ones as "no".
+    func saveJournal(day: LocalDate, tags: Set<String>, rejectedAutoTags: Set<AutoTag>) async {
+        let entry = JournalEntry(day: day, tags: tags, confirmed: true, rejectedAutoTags: rejectedAutoTags, modifiedAt: .now)
+        await storeJournal(Journal(entries: [entry]))
+    }
+
+    func createTag(named name: String) async -> JournalTag {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let existing = journal.catalog.first(where: { $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame }) { return existing }
+        let tag = JournalTag.custom(name: trimmed)
+        await storeJournal(Journal(customTags: [tag]))
+        return tag
+    }
+
+    private func storeJournal(_ change: Journal) async {
+        do {
+            journal = try await store.merge(journal: change)
+            cloudSettings.push(journal: journal)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        await refreshJournal()
+    }
+
+    /// The Alkoholpause experiment is not built yet; the button only remembers that it was asked for.
+    func startExperiment(tag: TagKey) {
+        UserDefaults.standard.set(Date.now, forKey: "experiment.\(tag)")
     }
 
     // MARK: Heart rate & medication
@@ -397,9 +448,20 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        var journalChanged = false
+        do {
+            let merged = try await store.merge(journal: cloudSettings.remoteJournal)
+            journalChanged = merged != journal
+            journal = merged
+            cloudSettings.push(journal: merged)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         if changed {
             await recomputeAll()
             await refreshTrends()
+        } else if journalChanged {
+            await refreshJournal()
         }
     }
 

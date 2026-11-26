@@ -17,6 +17,7 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         let base: Set<HKObjectType> = [
             HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
+            HKCategoryType(.mindfulSession),
         ]
         return base.union(vitalTypes.map(\.type))
     }
@@ -78,6 +79,13 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
             batch.vitals += result.added.map { mapVital($0, kind: vital.kind, unit: vital.unit) }
             batch.deleted += result.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
         }
+
+        // Mindful minutes, for the Meditation auto tag; same history as the vitals.
+        let mindful = try await anchored(.categorySample(type: HKCategoryType(.mindfulSession),
+                                                         predicate: HKQuery.predicateForSamples(withStart: vitalStart, end: nil)),
+                                         key: "mindful", tokens: &tokens)
+        batch.mindful = mindful.added.map(mapMindful)
+        batch.deleted += mindful.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
 
         if anchor == nil {
             let full = DateInterval(start: historyStart, end: now)
@@ -253,6 +261,13 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
             kind: kind, date: sample.startDate, day: LocalDate(sample.startDate, in: timeZone),
             value: sample.quantity.doubleValue(for: unit), sourceBundleID: info.bundleID
         )
+    }
+
+    private func mapMindful(_ sample: HKCategorySample) -> MindfulSession {
+        let info = sourceInfo(sample)
+        return MindfulSession(ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
+                              start: sample.startDate, end: sample.endDate, day: LocalDate(sample.startDate, in: timeZone),
+                              sourceBundleID: info.bundleID)
     }
 
     private func mapSleep(_ sample: HKCategorySample) -> RawSleepSample? {

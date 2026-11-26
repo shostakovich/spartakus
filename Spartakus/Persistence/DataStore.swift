@@ -26,6 +26,7 @@ actor DataStore: CanonicalStore {
         for night in batch.nights { modelContext.insert(try NightRecord(night)) }
         for activity in batch.activities { modelContext.insert(ActivityRecord(activity, timeZone: timeZone)) }
         for vital in batch.vitals { modelContext.insert(VitalRecord(vital)) }
+        for session in batch.mindful { modelContext.insert(MindfulRecord(session)) }
         modelContext.insert(try AnchorRecord(importerID: importerID, anchor: anchor))
         try modelContext.save()
         return touched
@@ -75,6 +76,13 @@ actor DataStore: CanonicalStore {
                 LocalDate(isoString: record.day).map { _ = touched.insert($0) }
                 modelContext.delete(record)
             }
+        case .mindful:
+            let keep = Set(batch.mindful.map(\.ref.description))
+            for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate {
+                sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
+            })) where !keep.contains(record.key) {
+                modelContext.delete(record)
+            }
         }
         return touched
     }
@@ -97,6 +105,9 @@ actor DataStore: CanonicalStore {
             LocalDate(isoString: record.day).map { _ = touched.insert($0) }
             modelContext.delete(record)
         }
+        for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { keys.contains($0.key) })) {
+            modelContext.delete(record)
+        }
         return touched
     }
 
@@ -112,6 +123,7 @@ actor DataStore: CanonicalStore {
         try modelContext.delete(model: NightRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: ActivityRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: VitalRecord.self, where: #Predicate { $0.sourceRaw == raw })
+        try modelContext.delete(model: MindfulRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.save()
     }
 
@@ -145,6 +157,12 @@ actor DataStore: CanonicalStore {
         try modelContext.fetch(FetchDescriptor<VitalRecord>()).compactMap(\.vital)
     }
 
+    func mindful(from first: LocalDate, through last: LocalDate) throws -> [MindfulSession] {
+        let lower = first.description, upper = last.description
+        return try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper }))
+            .compactMap(\.session)
+    }
+
     func allNights() throws -> [NightlyRecovery] {
         try modelContext.fetch(FetchDescriptor<NightRecord>()).compactMap(\.recovery)
     }
@@ -157,9 +175,12 @@ actor DataStore: CanonicalStore {
         }
     }
 
-    /// False until every cached day carries its workout peaks (stores from before medication phases).
-    func hasWorkoutPeaks() throws -> Bool {
-        try !modelContext.fetch(FetchDescriptor<DailyLoadRecord>()).contains { $0.workoutPeaks == nil }
+    /// False until every cached day carries its workout peaks and lowest night heart rate (stores from before
+    /// medication phases or the journal).
+    func hasDerivedMetrics() throws -> Bool {
+        try !modelContext.fetch(FetchDescriptor<DailyLoadRecord>()).contains {
+            $0.workoutPeaks == nil || ($0.nadirVersion ?? 0) < DailyLoadRecord.currentNadirVersion
+        }
     }
 
     func activities(on day: LocalDate) throws -> [DailyActivity] {
@@ -241,10 +262,13 @@ actor DataStore: CanonicalStore {
                                         overrides: overrides, bounds: engine.bounds(nights: nights, asOf: day, workoutPeaks: peaks))
             let dayPeaks = engine.workoutPeaks(result)
             peaksByDay[day] = dayPeaks
+            let nadir = try nights.first { $0.night == day }.flatMap { night in
+                engine.nightNadir(night, heartRates: try heartRates(in: DateInterval(start: night.recovery.sleepStart, end: night.recovery.sleepEnd)))
+            }
             let key = day.description
             try modelContext.delete(model: DailyLoadRecord.self, where: #Predicate { $0.day == key })
             modelContext.insert(DailyLoadRecord(day: day, trimp: result.strain.trimp, strain: result.strain.strain,
-                                                workoutPeaks: dayPeaks.map(\.bpm)))
+                                                workoutPeaks: dayPeaks.map(\.bpm), nadir: nadir))
         }
         try modelContext.save()
 
@@ -265,8 +289,52 @@ actor DataStore: CanonicalStore {
         // Seven nights of history on the recovery page, each with its own baseline.
         let nights = try nights(from: day.adding(days: -(engine.settings.recovery.baselineDays + 8)), through: day)
         let loads = try dailyLoads().map(\.load).filter { $0.day < day }
+        let lastNight = nights.filter { $0.night == day }.max { $0.sleepDuration < $1.sleepDuration }
+        let nightHeartRates = try lastNight.map { try heartRates(in: DateInterval(start: $0.sleepStart, end: max($0.sleepStart, $0.sleepEnd))) } ?? []
         return engine.dashboard(day: day, workouts: input.workouts, heartRates: input.heartRates,
-                                overrides: try overrides(), nights: nights, loads: loads, workoutPeaks: try workoutPeaks())
+                                overrides: try overrides(), nights: nights, loads: loads, workoutPeaks: try workoutPeaks(),
+                                nightHeartRates: nightHeartRates)
+    }
+
+    // MARK: Journal
+
+    func journal() throws -> Journal {
+        Journal(entries: try modelContext.fetch(FetchDescriptor<JournalEntryRecord>()).compactMap(\.entry),
+                customTags: try modelContext.fetch(FetchDescriptor<JournalTagRecord>()).compactMap(\.tag))
+    }
+
+    /// Stores the merge of the local journal and `other`. Returns the merged journal.
+    @discardableResult
+    func merge(journal other: Journal) throws -> Journal {
+        let local = try journal()
+        let merged = Journal.merge(local, other)
+        guard merged != local else { return local }
+        for (day, entry) in merged.entries where local.entry(on: day) != entry {
+            let key = day.description
+            try modelContext.delete(model: JournalEntryRecord.self, where: #Predicate { $0.day == key })
+            modelContext.insert(try JournalEntryRecord(entry))
+        }
+        for (id, tag) in merged.customTags where local.customTags[id] != tag {
+            try modelContext.delete(model: JournalTagRecord.self, where: #Predicate { $0.id == id })
+            modelContext.insert(try JournalTagRecord(tag))
+        }
+        try modelContext.save()
+        return merged
+    }
+
+    /// Everything the impact analysis needs, the whole history.
+    func journalInput(engine: MetricsEngine) throws -> JournalHistoryInput {
+        let records = try modelContext.fetch(FetchDescriptor<DailyLoadRecord>())
+        let nadirs = Dictionary(records.compactMap { record in
+            LocalDate(isoString: record.day).flatMap { day in record.nadir.map { (day, $0) } }
+        }, uniquingKeysWith: { first, _ in first })
+        let workouts = try modelContext.fetch(FetchDescriptor<WorkoutRecord>()).compactMap(\.workout)
+        return JournalHistoryInput(
+            nights: try allNights(), loads: try dailyLoads().map(\.load),
+            clusters: engine.clusters(workouts, overrides: try overrides()),
+            mindful: try modelContext.fetch(FetchDescriptor<MindfulRecord>()).compactMap(\.session),
+            nadirs: nadirs, journal: try journal()
+        )
     }
 
     func workoutDetail(clusterID: String, day: LocalDate, engine: MetricsEngine) throws -> WorkoutDetail? {
@@ -300,7 +368,8 @@ extension DataStore: PackageSourceData {
             nights: nights.compactMap(\.recovery),
             activities: try activities(on: day),
             heartRates: try heartRates(in: interval),
-            vitals: try vitals(from: day, through: day)
+            vitals: try vitals(from: day, through: day),
+            mindful: try mindful(from: day, through: day)
         )
     }
 

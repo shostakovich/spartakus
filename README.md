@@ -12,8 +12,8 @@ Config/                  entitlements (iOS and macOS)
 scripts/test-core.sh     runs the StrainCore tests
 ```
 
-All logic that can be wrong in interesting ways (dedup, strain, recovery, load, Oura OAuth/import, sleep
-session building, sync orchestration) lives in `StrainCore` and is tested with `swift test`. The app target
+All logic that can be wrong in interesting ways (dedup, strain, recovery, load, sleep need and debt, journal
+auto tags and impact analysis, Oura OAuth/import, sleep session building, sync orchestration) lives in `StrainCore` and is tested with `swift test`. The app target
 only adapts HealthKit, Keychain, `ASWebAuthenticationSession` and SwiftData to the protocols defined there.
 
 ## Setup
@@ -77,8 +77,9 @@ decoding.
 ## Data model and sync
 
 Every source maps to three canonical models in `StrainCore`, each carrying `source` + `sourceRecordID`:
-`Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy and `VitalSample` for
-walking heart rate, heart rate recovery after 1 min and VO₂max, read from HealthKit for the last 3 years).
+`Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy, `VitalSample` for
+walking heart rate, heart rate recovery after 1 min and VO₂max, and `MindfulSession` for HealthKit mindful
+minutes, both read from HealthKit for the last 3 years).
 
 | Source | `DataSource` | How it syncs |
 |---|---|---|
@@ -134,9 +135,16 @@ CloudKit layout: container `iCloud.de.rocu.spartakus`, private database, zone `S
 `DayPackage` (record name = day, fields `day`, `version`, `contentHash`, asset `payload`). A receiver with an
 older app refuses packages of a newer `version` without moving its change token, so nothing is lost.
 
-Settings and manual overrides sync through iCloud key-value storage: the metrics settings with last writer
-wins, the override log as `LoggedOverride`s (stable id + creation time) merged by id, so every device replays
-the same sequence.
+Settings, manual overrides and the journal sync through iCloud key-value storage: the metrics settings with last
+writer wins, the override log as `LoggedOverride`s (stable id + creation time) merged by id, so every device
+replays the same sequence, and the journal (key `journal`) merged per day: the entry with the later `modifiedAt`
+wins, custom tags merge by id the same way (`Journal.merge`, commutative and idempotent). Every device can write
+the journal, including receivers; SwiftData keeps the local copy (`JournalEntryRecord`, `JournalTagRecord`).
+Auto tags are never synced, each device derives them from its data; only their deselection is part of an entry.
+Why not CloudKit records: `DECISIONS.md`, 3.
+
+Mindful sessions travel in the day packages as an optional field (`mindful`), left out when empty, so packages
+of days without them keep their hash and older receivers ignore it.
 
 Development builds use CloudKit's development environment. Before a TestFlight/App Store build, deploy the
 schema to production in the CloudKit console.
@@ -222,6 +230,50 @@ start in (in their own time zone if known).
 `recovery = 100 · Φ(1.5 · combined)`. Green ≥ 67, yellow 34–66, red < 34. With fewer than 14 baseline nights
 the ring shows "Kalibrierung".
 
+**Sleep need and debt** (`Sleep.swift`, constants in `SleepConfig`, not persisted). Need of a night =
+`sleepNeedHours` + 0.85 min per strain point of the day before + ⅕ of the debt before the night. Debt = running sum
+over the last 14 nights of (base + strain part − slept), floored at 0 after every night; nights without data add
+nothing. The payback is left out of the deficits on purpose, so sleeping the full need actually reduces the debt.
+"Nach Plan in N Nächten halbiert" simulates nights that get their full need. Sleep performance (Schlaf ring) is
+slept / need of that night.
+
+**Recovery and the dynamic need** (`DECISIONS.md`, 1). The sleep component compares with the need of that very
+night, so past recovery values changed once with this update and change again when strain or earlier nights
+change. `MetricsEngine.recoveryHistory` scores every night against its own window in linear time (used by the
+journal analysis).
+
+**Recovery in points** (`RecoveryScore.breakdown`). `recovery − 50` is split across HRV, resting HR and sleep
+(and the temperature penalty, when there is one) in proportion to their weighted z, e.g. 50 + 16 + 4 − 12 = 58.
+The score is `100 · Φ(spread · x)`, so each part gets `(value − 50) · cᵢ / x`; near x = 0 the slope at 50 is used.
+Rounding uses largest remainders so the parts add up to the rounded score.
+
+**Regularity.** Last night's sleep start and wake-up against the medians of the 14 nights before, on an axis of
+minutes since noon of the day before the wake-up (medians work across midnight). At least 3 nights.
+
+**Bedtime.** Learned wake time (median of the last 14 nights of the same kind, workday or weekend by wake-up day,
+within 90 days; all nights when fewer than 3) − tonight's need (strain of today so far, debt after last night) −
+typical latency (median time in bed − asleep of the last 14 nights, 12 min without data).
+
+**Tiefpunkt-Timing.** Lowest centred 10-minute rolling mean of the deduplicated heart-rate minutes inside the sleep
+window; "spät" when it lies in the second half of the night. Cached per night with the daily loads
+(`DailyLoadRecord.nightNadir`, so the history works for the 120 days with heart rate).
+
+**Journal** (`Journal/`). Per day a set of manual tag ids and `confirmed` (saved). Default catalog: Alkohol,
+Spätes Essen, Bildschirm im Bett, Stress, Magnesium, Koffein spät, Spät gearbeitet, Sauna, Reise, Krank, Lesen im
+Bett, Viel Zucker, Massage, Schlafmaske, plus custom tags. Auto tags are derived from data, also for the past, and
+can be turned off per day: Hoher Strain (strain ≥ 14), Spätes Training (a workout ends < 3 h before the sleep start),
+Ruhetag (strain < 6, no workout), Krafttraining, Langes Training (≥ 90 min), Spät ins Bett (sleep start ≥ 45 min
+after the 14-night median), Yoga (mobility workouts), Meditation (mindful minutes > 0). Tags never change a
+baseline; medication phases stay a separate concept (`DECISIONS.md`, 2).
+
+**Impact analysis** (`ImpactAnalyzer`). A tag on day D is compared with the night that ends on D + 1: recovery,
+HRV (most common metric only), resting HR, minutes asleep and the clock time of the lowest heart rate. Manual
+tags count only on saved days (a tag not picked = no; custom tags only on days saved after they were created),
+auto tags on every day that has the data to judge them (a turned-off auto tag counts as no). Mean with − mean
+without plus a Welch interval (t quantile by Cornish–Fisher), at least 5 days in each group. "Eindeutig" when the
+interval excludes 0, else "Noch unsicher"; below 5 days "Zu wenige Tage". The "Alkoholpause · 14 Tage" experiment
+is a stub.
+
 **Medication phases** (`Medication.swift`, settings *Ich → Medikation*). Beta blockers lower resting and
 max HR, so the formula max HR is too high and a change of medication shifts resting HR by several bpm. Phases
 (beta blocker, pause, other; start, optional end, max HR source, note) are part of `MetricsSettings` and sync with
@@ -266,3 +318,7 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication
   phases. Update all devices.
 - The app icon is empty.
+- The journal analysis is a correlation of the morning after; it says nothing about causes, and with few days the
+  intervals are wide. Heart-rate based values (strain, Tiefpunkt) only exist for the 120 days of heart rate.
+- Not drawn yet: empty and first-run states of the journal, sync errors, a widget for the bedtime. The
+  experiment button only remembers that it was tapped.

@@ -1,13 +1,15 @@
 import Foundation
 import StrainCore
 
-/// Small shared state over iCloud key-value storage: the metrics settings (last writer wins) and the log
-/// of manual merge/split overrides (merged by id on every device).
+/// Small shared state over iCloud key-value storage: the metrics settings (last writer wins), the log
+/// of manual merge/split overrides (merged by id on every device) and the journal (merged per day,
+/// DECISIONS.md, 3).
 @MainActor
 final class CloudSettingsSync {
     private let store = NSUbiquitousKeyValueStore.default
     private let metricsKey = "metrics"
     private let overridesKey = "overrides"
+    private let journalKey = "journal"
     private var observer: (any NSObjectProtocol)?
 
     func start(onExternalChange: @escaping @MainActor () -> Void) {
@@ -37,4 +39,28 @@ final class CloudSettingsSync {
         guard let data = try? JSONEncoder().encode(merged), data != store.data(forKey: overridesKey) else { return }
         store.set(data, forKey: overridesKey)
     }
+
+    var remoteJournal: Journal {
+        store.data(forKey: journalKey).flatMap { try? Self.decoder.decode(Journal.self, from: $0) } ?? Journal()
+    }
+
+    /// Writes the merge of `local` and what is already there, so a concurrent edit from another device survives.
+    func push(journal local: Journal) {
+        let merged = Journal.merge(local, remoteJournal)
+        guard let data = try? Self.encoder.encode(merged), data != store.data(forKey: journalKey) else { return }
+        store.set(data, forKey: journalKey)
+    }
+
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return encoder
+    }()
+
+    private static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return decoder
+    }()
 }

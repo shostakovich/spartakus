@@ -152,6 +152,61 @@ final class VitalRecord {
 }
 
 @Model
+final class MindfulRecord {
+    #Index<MindfulRecord>([\.start])
+    @Attribute(.unique) var key: String
+    var sourceRaw: String
+    var recordID: String
+    var start: Date
+    var end: Date
+    var day: String
+    var sourceBundleID: String?
+
+    init(_ session: MindfulSession) {
+        key = session.ref.description
+        sourceRaw = session.ref.source.rawValue
+        recordID = session.ref.recordID
+        start = session.start
+        end = session.end
+        day = session.day.description
+        sourceBundleID = session.sourceBundleID
+    }
+
+    var session: MindfulSession? {
+        guard let source = DataSource(rawValue: sourceRaw), let localDay = LocalDate(isoString: day) else { return nil }
+        return MindfulSession(ref: SourceRef(source: source, recordID: recordID), start: start, end: end, day: localDay,
+                              sourceBundleID: sourceBundleID)
+    }
+}
+
+/// One journal day (`JournalEntry` as JSON). Synced through iCloud key-value storage, merged per day.
+@Model
+final class JournalEntryRecord {
+    @Attribute(.unique) var day: String
+    var payload: Data
+
+    init(_ entry: JournalEntry) throws {
+        day = entry.day.description
+        payload = try JSONEncoder().encode(entry)
+    }
+
+    var entry: JournalEntry? { try? JSONDecoder().decode(JournalEntry.self, from: payload) }
+}
+
+@Model
+final class JournalTagRecord {
+    @Attribute(.unique) var id: String
+    var payload: Data
+
+    init(_ tag: JournalTag) throws {
+        id = tag.id
+        payload = try JSONEncoder().encode(tag)
+    }
+
+    var tag: JournalTag? { try? JSONDecoder().decode(JournalTag.self, from: payload) }
+}
+
+@Model
 final class OverrideRecord {
     var sequence: Int
     var createdAt: Date
@@ -210,18 +265,29 @@ final class DailyLoadRecord {
     var strain: Double
     /// Peak minute heart rate of each workout that day; input of the max HR estimate. nil = not computed yet.
     var workoutPeaks: [Double]?
+    /// Lowest heart rate of the night that ended on this day (`NightNadir` as JSON), for the journal analysis.
+    var nightNadir: Data?
+    /// nil = computed before the lowest heart rate was cached.
+    var nadirVersion: Int?
 
-    init(day: LocalDate, trimp: Double, strain: Double, workoutPeaks: [Double]) {
+    static let currentNadirVersion = 1
+
+    init(day: LocalDate, trimp: Double, strain: Double, workoutPeaks: [Double], nadir: NightNadir?) {
         self.day = day.description
         self.trimp = trimp
         self.strain = strain
         self.workoutPeaks = workoutPeaks
+        nightNadir = nadir.flatMap { try? JSONEncoder().encode($0) }
+        nadirVersion = Self.currentNadirVersion
     }
+
+    var nadir: NightNadir? { nightNadir.flatMap { try? JSONDecoder().decode(NightNadir.self, from: $0) } }
 }
 
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
-        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self,
+        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self,
         OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, UploadedPackageRecord.self,
+        JournalEntryRecord.self, JournalTagRecord.self,
     ]
 }

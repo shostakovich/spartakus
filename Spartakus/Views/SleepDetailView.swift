@@ -1,0 +1,532 @@
+import Charts
+import SwiftUI
+import StrainCore
+
+/// Need, debt, regularity and lowest heart rate of the night that ended on the selected day.
+struct SleepDetailView: View {
+    @Environment(AppModel.self) private var model
+    @State private var explanationOpen = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if let dashboard = model.dashboard, let sleep = dashboard.sleep {
+                    header(dashboard, sleep)
+                    tiles(sleep)
+                    if let plan = sleep.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today, detailed: true) }
+                    if let slept = sleep.sleptHours { needCard(sleep.need, slept: slept) }
+                    debtCard(sleep)
+                    if let regularity = sleep.regularity { regularityCard(regularity) }
+                    if let nadir = sleep.nadir { nadirCard(nadir, sleep: sleep, dashboard: dashboard) }
+                    if let score = dashboard.recovery.score { recoveryLink(score, dashboard: dashboard, sleep: sleep) }
+                } else if model.dashboard != nil {
+                    ContentUnavailableView("Keine Nacht", systemImage: "moon.zzz", description: Text("Für diesen Tag gibt es noch keinen Schlaf."))
+                } else {
+                    ProgressView().padding(.top, 60)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
+        }
+        .background(alignment: .top) {
+            RadialGradient(colors: [Color(light: 0xE6DEFF, dark: 0x1E1638), .clear], center: .top, startRadius: 0, endRadius: 460)
+                .frame(height: 420).ignoresSafeArea().allowsHitTesting(false)
+        }
+        .navigationTitle("Schlaf")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("So wird gerechnet", systemImage: "info") { explanationOpen = true }
+            }
+        }
+        .sheet(isPresented: $explanationOpen) { SleepExplanationView() }
+    }
+
+    // MARK: Header
+
+    private func header(_ dashboard: Dashboard, _ sleep: SleepSummary) -> some View {
+        VStack(spacing: 6) {
+            Text("Nacht auf \(Format.mediumDate(dashboard.day))".uppercased())
+                .font(.footnote.weight(.semibold)).tracking(0.5).foregroundStyle(.secondary)
+            MetricRing(progress: (sleep.performance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.16),
+                       size: 196, lineWidth: 18) {
+                VStack(spacing: 2) {
+                    Text(sleep.sleptHours.map { Format.hm($0) } ?? "–")
+                        .font(.system(size: 50, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("von \(Format.hm(sleep.need.totalHours)) h Bedarf").font(.subheadline).foregroundStyle(.secondary)
+                    if let performance = sleep.performance {
+                        Text("\(Int(performance.rounded())) %")
+                            .font(.system(.footnote, design: .rounded).weight(.bold))
+                            .foregroundStyle(Color(light: 0xFFFFFF, dark: 0x1A1230))
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Color.sleepText, in: Capsule())
+                            .padding(.top, 6)
+                    }
+                }
+            }
+            .padding(.top, 6)
+        }
+        .padding(.top, 6)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tiles(_ sleep: SleepSummary) -> some View {
+        HStack(spacing: 8) {
+            tile("Im Bett", sleep.timeInBedHours.map { Format.hm($0) } ?? "–")
+            tile("Effizienz", sleep.efficiency.map { "\(Int(($0 * 100).rounded())) %" } ?? "–")
+            tile("Schuld", Format.hm(sleep.debtHours), color: sleep.debtHours >= 5.0 / 60 ? .harmText : .primary)
+            tile("Tiefpunkt", sleep.nadir.map { Format.clock($0.time) } ?? "–")
+        }
+    }
+
+    private func tile(_ label: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(spacing: 2) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Need
+
+    private func needCard(_ need: SleepNeed, slept: Double) -> some View {
+        Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Bedarf letzte Nacht").font(.headline)
+                Spacer()
+                Text("\(Format.hm(need.totalHours)) h").font(.subheadline.weight(.semibold)).fontDesign(.rounded).foregroundStyle(.secondary)
+            }
+            Text(Narrative.sleepVersusNeed(slept: slept, need: need.totalHours)).font(.subheadline).foregroundStyle(.secondary)
+            GeometryReader { proxy in
+                let fraction = min(1, slept / max(0.1, need.totalHours))
+                let width = proxy.size.width
+                ZStack(alignment: .topLeading) {
+                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26)
+                    VStack(spacing: 0) {
+                        Text("geschlafen \(Format.hm(slept))")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
+                            .fixedSize()
+                        Rectangle().fill(Color.primary).frame(width: 2, height: 34)
+                    }
+                    .alignmentGuide(.leading) { $0.width / 2 - width * fraction }
+                }
+            }
+            .frame(height: 56)
+            .accessibilityElement()
+            .accessibilityLabel("Geschlafen \(Format.hm(slept)) von \(Format.hm(need.totalHours)) Stunden Bedarf")
+            VStack(spacing: 8) {
+                needRow(.sleep, "Basis", "aus Einstellungen", Format.hm(need.baseHours))
+                needRow(.strain, "Strain", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "kein Strain bekannt",
+                        Format.signedHM(need.strainHours))
+                needRow(.harm, "Schuld", "⅕ der Schuld davor (\(Format.hm(need.debtBeforeHours)))", Format.signedHM(need.paybackHours))
+            }
+        }
+    }
+
+    private func needRow(_ color: Color, _ title: String, _ detail: String, _ value: String) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10)
+            Text(title)
+            Spacer()
+            Text(detail).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value).fontWeight(.semibold).fontDesign(.rounded).monospacedDigit().frame(width: 52, alignment: .trailing)
+        }
+        .font(.subheadline)
+    }
+
+    // MARK: Debt
+
+    private func debtCard(_ sleep: SleepSummary) -> some View {
+        Panel(spacing: 10) {
+            PanelHeader(title: "Schlafschuld", detail: "14 Nächte")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(Format.hm(sleep.debtHours)) h")
+                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(sleep.debtHours >= 5.0 / 60 ? Color.harmText : Color.primary)
+                Text(Narrative.debtPlan(sleep)).font(.subheadline).foregroundStyle(.secondary)
+            }
+            DebtChart(debt: sleep.debt, height: 170)
+            HStack(spacing: 14) {
+                LegendDot(color: .harm, text: "zu kurz", square: true)
+                LegendDot(color: .sleep, text: "länger als nötig", square: true)
+                HStack(spacing: 6) { Capsule().fill(Color.primary).frame(width: 14, height: 2); Text("Schuld gesamt") }
+            }
+            .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        }
+    }
+
+    // MARK: Regularity
+
+    private func regularityCard(_ regularity: SleepRegularity) -> some View {
+        Panel {
+            PanelHeader(title: "Regelmäßigkeit", detail: "14 Nächte")
+            Text(Narrative.regularity(regularity)).font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                timeTile("Eingeschlafen", regularity.start, delta: regularity.startDeltaMinutes)
+                timeTile("Aufgewacht", regularity.end, delta: regularity.endDeltaMinutes, laterIsWorse: false)
+            }
+            RegularityChart(regularity: regularity)
+            HStack(spacing: 14) {
+                HStack(spacing: 6) {
+                    Rectangle().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 14, height: 0.5)
+                    Text("übliche Zeiten")
+                }
+                LegendDot(color: .sleepText, text: "letzte Nacht", square: true)
+            }
+            .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func timeTile(_ label: String, _ date: Date, delta: Double, laterIsWorse: Bool = true) -> some View {
+        let text = Narrative.delta(delta)
+        let notable = text != "wie üblich"
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(Format.clock(date)).font(.system(.title2, design: .rounded).weight(.bold)).monospacedDigit()
+            Text(text).font(.footnote.weight(.semibold))
+                .foregroundStyle(notable && (delta > 0) == laterIsWorse ? Color.harmText : (notable ? Color.helpText : .secondary))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(Color.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Lowest heart rate
+
+    private func nadirCard(_ nadir: NightNadir, sleep: SleepSummary, dashboard: Dashboard) -> some View {
+        Panel {
+            PanelHeader(title: "Tiefpunkt-Timing", detail: "Puls in der Nacht")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(Int(nadir.bpm.rounded())) bpm").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(nadir.isLate ? "erst " : "")um \(Format.clock(nadir.time))").font(.subheadline).foregroundStyle(.secondary)
+                Text(nadir.isLate ? "spät" : "früh")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(nadir.isLate ? Color.harmText : Color.helpText)
+                    .padding(.horizontal, 9).padding(.vertical, 3)
+                    .background((nadir.isLate ? Color.harm : Color.help).opacity(0.16), in: Capsule())
+            }
+            Text(Narrative.nadir(nadir)).font(.subheadline).foregroundStyle(.secondary)
+            if let night = dashboard.night?.recovery {
+                NightHeartRateChart(points: sleep.heartRate, nadir: nadir, start: night.sleepStart, end: night.sleepEnd)
+            }
+            tagHint(day: dashboard.day.adding(days: -1))
+        }
+    }
+
+    @ViewBuilder
+    private func tagHint(day: LocalDate) -> some View {
+        if let insights = model.journalInsights {
+            let tags = insights.tags(on: day, journal: model.journal)
+            if !tags.isEmpty {
+                let later = tags.compactMap { insights.impact($0, .nadirTime) }
+                    .filter { $0.status == .clear && ($0.difference ?? 0) > 0 }
+                    .max { ($0.difference ?? 0) < ($1.difference ?? 0) }
+                NavigationLink(value: TagRoute(tag: later?.tag ?? tags[0])) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "book.pages").foregroundStyle(.secondary)
+                        Group {
+                            Text("Gestern: ") + Text(Narrative.names(tags, journal: model.journal)).bold().foregroundStyle(Color.primary)
+                                + Text(later.map { ". Nach \(Narrative.tagName($0.tag, journal: model.journal)) liegt dein Tiefpunkt im Schnitt \(Format.hm(($0.difference ?? 0) / 60)) h später." } ?? ".")
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                    .padding(12)
+                    .background(Color.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func recoveryLink(_ score: RecoveryScore, dashboard: Dashboard, sleep: SleepSummary) -> some View {
+        let points = score.breakdown.part(.sleep)?.points ?? 0
+        let title = points < 0 ? "Schlaf kostet \(-points) Recovery-Punkte" : points > 0 ? "Schlaf bringt \(points) Recovery-Punkte" : "Schlaf ändert die Recovery kaum"
+        return NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
+            HStack(spacing: 12) {
+                Circle().fill(Color.recovery(score.zone)).frame(width: 10, height: 10)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.headline)
+                    Text("\(sleep.sleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((score.weights.sleep * 100).rounded())) %")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 14)
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Charts
+
+/// Deficit per night as bars (down = too short) and the running debt as a line.
+struct DebtChart: View {
+    let debt: [SleepDebtNight]
+    var height: CGFloat = 150
+    var showsAxes = true
+
+    var body: some View {
+        let maxMinutes = max(120, (debt.map { $0.debtHours * 60 } + debt.compactMap { $0.deficitHours.map { $0 * 60 } }).max() ?? 0)
+        let minMinutes = min(0, debt.compactMap { $0.deficitHours.map { $0 * 60 } }.min() ?? 0)
+        Chart {
+            RuleMark(y: .value("Null", 0)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
+            ForEach(debt, id: \.night) { night in
+                if let deficit = night.deficitHours {
+                    BarMark(x: .value("Nacht", night.night.date, unit: .day), y: .value("Minuten", -deficit * 60), width: .fixed(12))
+                        .foregroundStyle(deficit >= 0 ? Color.harm.opacity(night.night == debt.last?.night ? 1 : 0.55) : Color.sleep.opacity(0.75))
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                }
+            }
+            ForEach(debt, id: \.night) { night in
+                LineMark(x: .value("Nacht", night.night.date, unit: .day), y: .value("Schuld", -night.debtHours * 60))
+                    .foregroundStyle(Color.primary)
+                    .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+            }
+            if let last = debt.last {
+                PointMark(x: .value("Nacht", last.night.date, unit: .day), y: .value("Schuld", -last.debtHours * 60))
+                    .foregroundStyle(Color.primary)
+                    .symbolSize(50)
+                    .annotation(position: .leading, spacing: 6) {
+                        Text(Format.hm(last.debtHours)).font(.caption.bold())
+                    }
+            }
+        }
+        // Plotted negated: more debt is further down.
+        .chartYScale(domain: -maxMinutes ... -minMinutes)
+        .chartYAxis {
+            if showsAxes {
+                AxisMarks(position: .leading, values: [0, -60, -120]) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                    AxisValueLabel { Text(value.as(Int.self).map { $0 == 0 ? "0" : "\(-$0 / 60) h" } ?? "") }
+                }
+            }
+        }
+        .chartXAxis {
+            if showsAxes {
+                AxisMarks(values: .stride(by: .day)) { value in
+                    AxisValueLabel {
+                        if let date = value.as(Date.self) {
+                            let day = LocalDate(date, in: .current)
+                            Text(Format.weekday(day, abbreviated: true)).fontWeight(day == debt.last?.night ? .bold : .regular)
+                        }
+                    }
+                }
+            } else {
+                AxisMarks { _ in }
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel("Schlafschuld der letzten \(debt.count) Nächte, zuletzt \(Format.hm(debt.last?.debtHours ?? 0)) Stunden")
+    }
+}
+
+/// Sleep windows of the last 14 nights against the usual times.
+struct RegularityChart: View {
+    let regularity: SleepRegularity
+    var height: CGFloat = 176
+
+    var body: some View {
+        let lower = ((regularity.history.map(\.start).min() ?? 600) / 60).rounded(.down) * 60
+        let upper = ((regularity.history.map(\.end).max() ?? 1200) / 60).rounded(.up) * 60
+        Chart {
+            ForEach(regularity.history, id: \.night) { times in
+                BarMark(x: .value("Nacht", times.night.date, unit: .day), yStart: .value("Eingeschlafen", -times.start),
+                        yEnd: .value("Aufgewacht", -times.end), width: .fixed(12))
+                    .foregroundStyle(times.night == regularity.night ? Color.sleepText : Color.sleep.opacity(0.35))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+            RuleMark(y: .value("Üblich eingeschlafen", -regularity.medianStartMinutes))
+                .foregroundStyle(Color.primary.opacity(0.55)).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+            RuleMark(y: .value("Üblich aufgewacht", -regularity.medianEndMinutes))
+                .foregroundStyle(Color.primary.opacity(0.55)).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+        }
+        // Plotted negated: the evening is at the top.
+        .chartYScale(domain: -upper ... -lower)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: Array(stride(from: lower, through: upper, by: 120)).map { -$0 }) { value in
+                AxisGridLine()
+                AxisValueLabel { Text(value.as(Double.self).map { String(Format.clock(minutes: -$0).prefix(2)) } ?? "") }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day)) { value in
+                AxisValueLabel {
+                    if let date = value.as(Date.self) {
+                        let day = LocalDate(date, in: .current)
+                        Text(Format.weekday(day, abbreviated: true)).fontWeight(day == regularity.night ? .bold : .regular)
+                    }
+                }
+            }
+        }
+        .frame(height: height)
+        .accessibilityElement()
+        .accessibilityLabel("Einschlaf- und Aufwachzeiten der letzten \(regularity.history.count) Nächte")
+    }
+}
+
+/// Heart rate through the night with the first half shaded and the lowest point marked.
+struct NightHeartRateChart: View {
+    let points: [HeartRatePoint]
+    let nadir: NightNadir
+    let start: Date
+    let end: Date
+
+    var body: some View {
+        let low = ((points.map(\.bpm).min() ?? 44) - 2).rounded(.down)
+        let high = ((points.map(\.bpm).max() ?? 66) + 2).rounded(.up)
+        let middle = start.addingTimeInterval(end.timeIntervalSince(start) / 2)
+        Chart {
+            RectangleMark(xStart: .value("Beginn", start), xEnd: .value("Mitte", middle), yStart: .value("unten", low), yEnd: .value("oben", high))
+                .foregroundStyle(Color.fill.opacity(0.7))
+                .annotation(position: .overlay, alignment: .topLeading) {
+                    Text("1. Nachthälfte").font(.caption2).foregroundStyle(.secondary).padding(6)
+                }
+            ForEach(points, id: \.time) { point in
+                AreaMark(x: .value("Zeit", point.time), yStart: .value("unten", low), yEnd: .value("Puls", point.bpm))
+                    .foregroundStyle(LinearGradient(colors: [Color.sleep.opacity(0.38), Color.sleep.opacity(0)], startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+            }
+            ForEach(points, id: \.time) { point in
+                LineMark(x: .value("Zeit", point.time), y: .value("Puls", point.bpm))
+                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+            }
+            RuleMark(x: .value("Tiefpunkt", nadir.time))
+                .foregroundStyle(Color.harmText).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+            PointMark(x: .value("Tiefpunkt", nadir.time), y: .value("Puls", nadir.bpm))
+                .symbol { Circle().strokeBorder(Color.harmText, lineWidth: 2.5).background(Circle().fill(Color.cardFill)).frame(width: 10, height: 10) }
+        }
+        .chartXScale(domain: start...end)
+        .chartYScale(domain: low...high)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: [low, high]) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                AxisValueLabel { Text(value.as(Double.self).map { "\(Int($0))" } ?? "") }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: [start, nadir.time, end]) { value in
+                AxisValueLabel {
+                    if let date = value.as(Date.self) {
+                        Text(Format.clock(date)).foregroundStyle(date == nadir.time ? Color.harmText : .secondary)
+                            .fontWeight(date == nadir.time ? .semibold : .regular)
+                    }
+                }
+            }
+        }
+        .frame(height: 132)
+        .accessibilityElement()
+        .accessibilityLabel("Puls im Verlauf der Nacht, Tiefpunkt \(Int(nadir.bpm.rounded())) bpm um \(Format.clock(nadir.time))")
+    }
+}
+
+/// Mac Heute: the night in one card, with a link to the full page.
+struct SleepSummaryCard: View {
+    let dashboard: Dashboard
+    let sleep: SleepSummary
+
+    var body: some View {
+        Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Schlaf letzte Nacht").font(.headline)
+                Spacer()
+                NavigationLink("Details ›", value: SleepRoute(day: dashboard.day)).font(.subheadline)
+            }
+            HStack(spacing: 8) {
+                value("Geschlafen", sleep.sleptHours.map { Format.hm($0) } ?? "–")
+                value("Bedarf", Format.hm(sleep.need.totalHours))
+                value("Schuld", Format.hm(sleep.debtHours), color: sleep.debtHours >= 5.0 / 60 ? .harmText : .primary)
+                value("Tiefpunkt", sleep.nadir.map { Format.clock($0.time) } ?? "–")
+            }
+            DebtChart(debt: sleep.debt, height: 70, showsAxes: false)
+            HStack {
+                Text("Schlafschuld der letzten 14 Nächte · Linie = gesamt")
+                Spacer()
+                Text("heute \(Format.hm(sleep.debtHours))")
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            if let regularity = sleep.regularity {
+                HStack(spacing: 10) {
+                    time("Eingeschlafen", regularity.start, delta: regularity.startDeltaMinutes)
+                    time("Aufgewacht", regularity.end, delta: regularity.endDeltaMinutes)
+                }
+            }
+        }
+    }
+
+    private func value(_ label: String, _ value: String, color: Color = .primary) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit().foregroundStyle(color)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func time(_ label: String, _ date: Date, delta: Double) -> some View {
+        let text = Narrative.delta(delta)
+        let short = text == "wie üblich" ? text : Format.minus("\(delta > 0 ? "+" : "-")\(Int(abs(delta).rounded())) min")
+        return HStack {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(Format.clock(date)).fontWeight(.semibold).monospacedDigit()
+            Text(short).foregroundStyle(text == "wie üblich" ? Color.secondary : Color.harmText).fontWeight(.semibold)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Color.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+struct SleepExplanationView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Bedarf") {
+                    Text("Basis aus den Einstellungen, plus 0,85 min je Strain-Punkt des Vortags, plus ein Fünftel der Schlafschuld vor der Nacht.")
+                }
+                Section("Schlafschuld") {
+                    Text("Laufende Summe über 14 Nächte aus Bedarf (ohne Rückzahlung) minus Schlaf, nie unter null. Länger schlafen baut sie ab.")
+                }
+                Section("Bettzeit") {
+                    Text("Gelernte Weckzeit (Median der letzten 14 Nächte, getrennt nach Werktag und Wochenende) minus Bedarf minus die übliche Zeit wach im Bett.")
+                }
+                Section("Tiefpunkt") {
+                    Text("Niedrigster Puls im gleitenden 10-Minuten-Mittel während des Schlafs. Liegt er in der zweiten Nachthälfte, gilt er als spät.")
+                }
+                Section("Recovery") {
+                    Text("Der Schlaf-Anteil der Recovery vergleicht mit dem Bedarf genau dieser Nacht, deshalb können sich frühere Werte nachträglich ändern.")
+                }
+            }
+            .navigationTitle("So wird gerechnet")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 420)
+        #endif
+    }
+}

@@ -9,10 +9,13 @@ struct TrendsView: View {
 
     private var schedule: MedicationSchedule { model.engine.schedule }
     private var start: LocalDate? { years.map { model.today.adding(days: -365 * $0) } }
+    /// The Mac sidebar lists Journal-Einblicke on its own.
+    var showsJournalLink = true
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                if showsJournalLink { journalLink }
                 Picker("Zeitraum", selection: $years) {
                     Text("1 Jahr").tag(Int?.some(1))
                     Text("3 Jahre").tag(Int?.some(3))
@@ -34,6 +37,32 @@ struct TrendsView: View {
         }
         .navigationTitle("Trends")
         .task { if model.trends == nil { await model.refreshTrends() } }
+    }
+
+    private var journalLink: some View {
+        NavigationLink(value: JournalInsightsRoute()) {
+            HStack(spacing: 12) {
+                Image(systemName: "book.pages")
+                    .font(.title3)
+                    .frame(width: 40, height: 40)
+                    .background(Color.fill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Journal-Einblicke").font(.headline)
+                    Text(journalSummary).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var journalSummary: String {
+        guard let insights = model.journalInsights else { return "Welche Tags mit deiner Recovery zusammenhängen" }
+        let clear = insights.impacts[.recovery]?.filter { $0.status == .clear }.count ?? 0
+        return "\(insights.journalDays) Journal-Tage · \(clear) eindeutige Zusammenhänge"
     }
 
     // MARK: Resting HR chart

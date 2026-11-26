@@ -53,6 +53,19 @@ public struct TagImpact: Hashable, Sendable {
     public var interval: ClosedRange<Double>?
     public var status: ImpactStatus
 
+    public init(tag: TagKey, metric: ImpactMetric, withCount: Int, withoutCount: Int, meanWith: Double? = nil, meanWithout: Double? = nil,
+                difference: Double? = nil, interval: ClosedRange<Double>? = nil, status: ImpactStatus) {
+        self.tag = tag
+        self.metric = metric
+        self.withCount = withCount
+        self.withoutCount = withoutCount
+        self.meanWith = meanWith
+        self.meanWithout = meanWithout
+        self.difference = difference
+        self.interval = interval
+        self.status = status
+    }
+
     public var relativeDifference: Double? {
         guard let difference, let meanWithout, meanWithout != 0 else { return nil }
         return difference / meanWithout

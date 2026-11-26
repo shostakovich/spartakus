@@ -14,6 +14,7 @@ struct RecoveryDetailView: View {
                         components(score, dashboard)
                     }
                     history(dashboard)
+                    moreValues(dashboard)
                 } else {
                     ProgressView().padding(.top, 60)
                 }
@@ -118,14 +119,13 @@ struct RecoveryDetailView: View {
 
     private func rows(_ score: RecoveryScore) -> [Row] {
         let night = model.dashboard?.night?.recovery
-        let need = model.settings.metrics.profile.sleepNeedHours
         return [
             Row(name: "HRV", weight: score.weights.hrv, value: night?.hrv.map { "\(Int($0.rounded())) ms" } ?? "–",
                 basis: score.hrvBaseline.map { "Basis \(Int($0.rounded())) ms" } ?? "keine Basis", z: score.hrvZ),
             Row(name: "Ruhepuls", weight: score.weights.restingHeartRate, value: night?.lowestHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
                 basis: score.restingHeartRateBaseline.map { "Basis \(Int($0.rounded())) bpm" } ?? "keine Basis", z: score.restingHeartRateZ),
             Row(name: "Schlaf", weight: score.weights.sleep, value: night.map { Format.duration($0.sleepDuration) } ?? "–",
-                basis: "Bedarf \(need.formatted()) h", z: score.sleepZ),
+                basis: "Bedarf \(Format.hm(score.sleepNeedHours)) h", z: score.sleepZ),
         ]
         .sorted { $0.weight > $1.weight }
     }
@@ -194,6 +194,26 @@ struct RecoveryDetailView: View {
                     }
                     .font(.subheadline.monospacedDigit())
                 }
+            }
+        }
+    }
+
+    /// Values that don't feed the score.
+    private func moreValues(_ dashboard: Dashboard) -> some View {
+        let night = dashboard.night?.recovery
+        let walking = model.dayVitals[.walkingHeartRate]
+        let recovery = model.dayVitals[.heartRateRecovery]
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Weitere Werte").font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                MetricTile(title: "Erholungspuls", value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
+                           detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
+                MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
+                           detail: walking?.baseline.map { "Basis \(Int($0.rounded())) bpm" })
+                MetricTile(title: "Hauttemperatur", value: night?.temperatureDeviation.map { "\(Format.signed($0)) °C" } ?? "–",
+                           detail: "Abweichung zur Basis", color: abs(night?.temperatureDeviation ?? 0) > 0.5 ? .red : .primary)
+                MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
+                           detail: "TRIMP \(Int(dashboard.strain.trimp.rounded()))")
             }
         }
     }

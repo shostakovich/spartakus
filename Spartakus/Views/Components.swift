@@ -2,8 +2,8 @@ import SwiftUI
 import StrainCore
 
 extension Color {
-    static let strain = Color(red: 0.18, green: 0.55, blue: 0.98)
-    static let sleep = Color(red: 0.55, green: 0.42, blue: 0.95)
+    static let strain = Color(red: 0.184, green: 0.482, blue: 0.965)
+    static let sleep = Color(light: 0x7B5CF0, dark: 0x9D7BFF)
 
     static func recovery(_ zone: RecoveryZone?) -> Color {
         switch zone {

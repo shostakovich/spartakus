@@ -17,56 +17,166 @@ struct PhaseDraft: Identifiable {
 struct TodayView: View {
     @Environment(AppModel.self) private var model
     @State private var phaseDraft: PhaseDraft?
+    @State private var journalOpen = false
+    @State private var width: CGFloat = 0
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                dayPicker
+            Group {
                 if let dashboard = model.dashboard {
-                    if let jump = model.visibleJump { jumpBanner(jump) }
-                    if case .calibrating = dashboard.recovery, let phase = dashboard.phase { phaseBanner(phase, dashboard) }
-                    rings(dashboard)
-                    if let notice = dashboard.recovery.score?.notice, model.visibleJump == nil { noticeRow(notice, dashboard) }
-                    if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
-                    targetCard(dashboard)
-                    metrics(dashboard)
-                    workouts(dashboard)
+                    if width >= 900 { wide(dashboard) } else { narrow(dashboard) }
                 } else {
-                    ProgressView().padding(.top, 60)
+                    ProgressView().padding(.top, 60).frame(maxWidth: .infinity)
                 }
             }
-            .padding()
-            .frame(maxWidth: 760)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 1240)
             .frame(maxWidth: .infinity)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background(alignment: .top) {
+            RadialGradient(colors: [Color(light: 0xFFF6DA, dark: 0x1F1A08), .clear], center: .top, startRadius: 0, endRadius: 420)
+                .frame(height: 360)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
         }
         .navigationTitle("Heute")
         .refreshable { await model.sync() }
-        .toolbar {
-            ToolbarItem {
-                if model.isSyncing {
-                    ProgressView()
-                } else {
-                    Button("Synchronisieren", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
-                }
-            }
-        }
+        .toolbar { toolbar }
         .sheet(item: $phaseDraft) { draft in
             NavigationStack { PhaseEditorView(draft: draft) }
+        }
+        .sheet(isPresented: $journalOpen) {
+            JournalSheet(day: model.journalDay)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItem(placement: .topBarLeading) { dayPicker }
+        #else
+        ToolbarItem(placement: .principal) { dayPicker }
+        #endif
+        ToolbarItem(placement: .primaryAction) {
+            if model.isSyncing {
+                ProgressView()
+            } else {
+                Button("Synchronisieren", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
+            }
         }
     }
 
     private var dayPicker: some View {
-        HStack {
+        HStack(spacing: 0) {
             Button("Vorheriger Tag", systemImage: "chevron.left") { Task { await model.select(day: model.selectedDay.adding(days: -1)) } }
                 .labelStyle(.iconOnly)
-            Spacer()
-            Text(model.selectedDay == model.today ? "Heute" : Format.day(model.selectedDay)).font(.headline)
-            Spacer()
+                .frame(minWidth: 36, minHeight: 36)
+            #if os(iOS)
+            Text(Format.shortDate(model.selectedDay)).font(.subheadline.weight(.semibold)).fixedSize()
+            #else
+            Text(Format.longDate(model.selectedDay)).font(.headline).fixedSize().frame(minWidth: 200)
+            #endif
             Button("Nächster Tag", systemImage: "chevron.right") { Task { await model.select(day: model.selectedDay.adding(days: 1)) } }
                 .labelStyle(.iconOnly)
+                .frame(minWidth: 36, minHeight: 36)
                 .disabled(model.selectedDay >= model.today)
         }
         .buttonStyle(.borderless)
+    }
+
+    // MARK: Layouts
+
+    @ViewBuilder
+    private func banners(_ dashboard: Dashboard) -> some View {
+        if let jump = model.visibleJump { jumpBanner(jump) }
+        if case .calibrating = dashboard.recovery, let phase = dashboard.phase { phaseBanner(phase, dashboard) }
+        if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
+    }
+
+    private func story(_ dashboard: Dashboard) -> some View {
+        let isToday = dashboard.day == model.today
+        let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
+        return Group {
+            if let bedtime {
+                Text(Narrative.headline(dashboard.recovery) + " Heute um ")
+                    + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary).fontDesign(.rounded)
+                    + Text(" ins Bett.")
+            } else {
+                Text(Narrative.headline(dashboard.recovery))
+            }
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func narrow(_ dashboard: Dashboard) -> some View {
+        VStack(spacing: 12) {
+            story(dashboard)
+            banners(dashboard)
+            TodayRings(dashboard: dashboard, reserved: model.visibleJump != nil).padding(.top, 4)
+            SleepLine(dashboard: dashboard)
+            JournalPromptRow { journalOpen = true }
+            if let plan = dashboard.sleep?.bedtime {
+                NavigationLink(value: SleepRoute(day: dashboard.day)) { BedtimeCard(plan: plan, isToday: dashboard.day == model.today) }
+                    .buttonStyle(.plain)
+            }
+            StrainTargetCard(dashboard: dashboard)
+            if let score = dashboard.recovery.score { RecoveryBreakdownCard(score: score, night: dashboard.night?.recovery) }
+            workouts(dashboard)
+        }
+    }
+
+    /// Mac and wide iPad: rings, journal, target and workouts left; sleep and recovery right.
+    private func wide(_ dashboard: Dashboard) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 12) {
+                story(dashboard)
+                banners(dashboard)
+                Panel {
+                    TodayRings(dashboard: dashboard, reserved: model.visibleJump != nil, size: 120)
+                    SleepLine(dashboard: dashboard)
+                }
+                JournalPromptRow(compact: true) { journalOpen = true }
+                StrainTargetCard(dashboard: dashboard, compact: true)
+                workouts(dashboard)
+                strongestLink
+            }
+            .frame(maxWidth: .infinity)
+            VStack(spacing: 12) {
+                if let plan = dashboard.sleep?.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today, detailed: true) }
+                if let sleep = dashboard.sleep { SleepSummaryCard(dashboard: dashboard, sleep: sleep) }
+                if let score = dashboard.recovery.score { RecoveryBreakdownCard(score: score, night: dashboard.night?.recovery, compact: true) }
+            }
+            .frame(width: 520)
+        }
+    }
+
+    /// "Zusammenhang der Woche": the clearest tag effect on recovery.
+    @ViewBuilder
+    private var strongestLink: some View {
+        if let impact = model.journalInsights?.impacts[.recovery]?.filter({ $0.status == .clear }).max(by: { abs($0.difference ?? 0) < abs($1.difference ?? 0) }),
+           let difference = impact.difference {
+            NavigationLink(value: TagRoute(tag: impact.tag)) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Zusammenhang der Woche").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                        (Text("\(Narrative.tagName(impact.tag, journal: model.journal)) · Recovery ")
+                            + Text(Format.signedInt(difference)).foregroundStyle(Color.effectText(difference)).fontDesign(.rounded))
+                            .font(.headline)
+                        Text("\(impact.withCount) Tage mit · \(impact.withoutCount) ohne\(impact.tag.isAuto ? " · aus deinen Daten" : "")")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(16)
+                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     // MARK: Banners (only on a detected jump and while calibrating)
@@ -156,128 +266,8 @@ struct TodayView: View {
         return "Noch \(nights), dann gibt es wieder einen Recovery-Wert, verglichen nur mit Nächten \(scope)."
     }
 
-    // MARK: Rings
-
-    private func rings(_ dashboard: Dashboard) -> some View {
-        let label = dashboard.phase?.isBetaBlocker == true ? "Betablocker" : nil
-        let reserved = model.visibleJump != nil
-        return HStack(alignment: .top) {
-            NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
-                switch dashboard.recovery {
-                case let .score(score):
-                    RingView(progress: score.value / 100, color: .recovery(score.zone).opacity(reserved ? 0.45 : 1), value: "\(Int(score.value.rounded()))%",
-                             title: "Recovery", caption: reserved ? "Vorbehalt" : nil, label: label)
-                case let .calibrating(nights, required):
-                    RingView(progress: Double(nights) / Double(required), color: .gray, value: "\(nights)/\(required)", title: "Recovery",
-                             caption: "Kalibrierung", label: label)
-                case .noData:
-                    RingView(progress: 0, color: .gray, value: "–", title: "Recovery", caption: "Keine Nacht", label: label)
-                }
-            }
-            .buttonStyle(.plain)
-            RingView(progress: dashboard.strain.strain / StrainScale.maximum, color: .strain, value: Format.strain(dashboard.strain.strain), title: "Strain")
-            RingView(progress: (dashboard.sleepPerformance ?? 0) / 100, color: .sleep,
-                     value: dashboard.sleepPerformance.map { "\(Int($0.rounded()))%" } ?? "–", title: "Schlaf",
-                     caption: dashboard.night.map { Format.duration($0.recovery.sleepDuration) })
-        }
-    }
-
-    private func noticeRow(_ notice: RecoveryNotice, _ dashboard: Dashboard) -> some View {
-        NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
-            HStack(spacing: 10) {
-                Image(systemName: notice.symbol).foregroundStyle(Color.sleep)
-                Text(notice.text).font(.subheadline).multilineTextAlignment(.leading)
-                Spacer()
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 4)
-            .frame(minHeight: 44)
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: Cards
-
-    private func targetCard(_ dashboard: Dashboard) -> some View {
-        Card {
-            HStack {
-                Label("Ziel-Strain", systemImage: "target").font(.headline)
-                Spacer()
-                Text("\(Format.strain(dashboard.target.range.lowerBound))–\(Format.strain(dashboard.target.range.upperBound))")
-                    .font(.title3.bold().monospacedDigit()).foregroundStyle(Color.strain)
-            }
-            ProgressView(value: min(dashboard.strain.strain, dashboard.target.range.upperBound), total: dashboard.target.range.upperBound)
-                .tint(.strain)
-            if case .calibrating = dashboard.recovery {
-                Text("\(dashboard.target.intent.label), solange kalibriert wird").font(.subheadline.weight(.semibold))
-            } else {
-                Text(dashboard.target.intent.label).font(.subheadline.weight(.semibold))
-            }
-            Text(suggestionText(dashboard)).font(.subheadline).foregroundStyle(.secondary)
-            if let band = dashboard.load?.acwrBand {
-                Text("ACWR \(dashboard.load!.acwr!.formatted(.number.precision(.fractionLength(2)))) · \(band.label)")
-                    .font(.caption).foregroundStyle(Color.acwr(band))
-            }
-            if dashboard.phase?.isBetaBlocker == true {
-                Text("Fühlt sich die Einheit härter an, als der Puls sagt: lieber nach Gefühl.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func suggestionText(_ dashboard: Dashboard) -> String {
-        guard case let .zoneSession(_, zone) = dashboard.target.suggestion else { return dashboard.target.suggestion.text }
-        let range = HeartRateZones(maxHeartRate: dashboard.bounds.max).range(of: zone)
-        return "\(dashboard.target.suggestion.text) · \(Int(range.lowerBound.rounded()))–\(Int(range.upperBound.rounded())) bpm"
-    }
-
-    private func metrics(_ dashboard: Dashboard) -> some View {
-        let night = dashboard.night?.recovery
-        let score = dashboard.recovery.score
-        let walking = model.dayVitals[.walkingHeartRate]
-        let recovery = model.dayVitals[.heartRateRecovery]
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            MetricTile(
-                title: night?.hrvMetric == .sdnn ? "HRV (SDNN)" : "HRV (rMSSD)",
-                value: night?.hrv.map { "\(Int($0.rounded())) ms" } ?? "–",
-                detail: score?.hrvBaseline.map { "Basis \(Int($0.rounded())) ms" },
-                color: (score?.hrvZ ?? 0) >= 0 ? .green : .orange
-            )
-            MetricTile(
-                title: "Ruhepuls",
-                value: night?.lowestHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                detail: score?.restingHeartRateBaseline.map { "Basis \(Int($0.rounded())) bpm" },
-                color: (score?.restingHeartRateZ ?? 0) >= 0 ? .green : .orange
-            )
-            MetricTile(
-                title: "Erholungspuls",
-                value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
-                detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout"
-            )
-            MetricTile(
-                title: "Puls beim Gehen",
-                value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                detail: walking?.baseline.map { "Basis \(Int($0.rounded())) bpm" }
-            )
-            MetricTile(
-                title: "Hauttemperatur",
-                value: night?.temperatureDeviation.map { "\(Format.signed($0)) °C" } ?? "–",
-                detail: "Abweichung zur Basis",
-                color: abs(night?.temperatureDeviation ?? 0) > 0.5 ? .red : .primary
-            )
-            MetricTile(
-                title: "Aktive Energie",
-                value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
-                detail: "TRIMP \(Int(dashboard.strain.trimp.rounded()))"
-            )
-        }
-    }
-
     private func workouts(_ dashboard: Dashboard) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Workouts").font(.headline)
-            if dashboard.workouts.isEmpty {
-                Text("Keine Workouts an diesem Tag.").foregroundStyle(.secondary)
-            }
+        VStack(spacing: 8) {
             ForEach(dashboard.workouts) { summary in
                 NavigationLink(value: WorkoutRoute(clusterID: summary.id, day: dashboard.day)) {
                     WorkoutRow(summary: summary)
@@ -304,34 +294,6 @@ extension RecoveryNotice {
         case .shortSleep: "moon"
         case .lowHRV: "waveform.path"
         case .highRestingHeartRate: "heart"
-        }
-    }
-}
-
-struct WorkoutRow: View {
-    let summary: WorkoutSummary
-
-    var body: some View {
-        let workout = summary.cluster.primary
-        Card {
-            HStack(alignment: .top) {
-                Image(systemName: workout.category.symbol).font(.title2).frame(width: 36).foregroundStyle(Color.strain)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(workout.category.label).font(.headline)
-                    Text("\(Format.time(summary.cluster.start)) · \(Format.duration(summary.cluster.duration))").font(.subheadline).foregroundStyle(.secondary)
-                    HStack(spacing: 4) {
-                        ForEach(summary.cluster.sources, id: \.self) { SourceBadge(source: $0) }
-                    }
-                    if summary.cluster.members.count > 1 {
-                        Text("Aus \(summary.cluster.members.count) Quellen zusammengeführt").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                VStack(alignment: .trailing) {
-                    Text(Format.strain(summary.strain.strain)).font(.title3.bold().monospacedDigit()).foregroundStyle(Color.strain)
-                    Text("Strain").font(.caption2).foregroundStyle(.secondary)
-                }
-            }
         }
     }
 }
