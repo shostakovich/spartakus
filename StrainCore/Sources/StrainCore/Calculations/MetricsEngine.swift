@@ -62,8 +62,41 @@ public struct Dashboard: Hashable, Sendable {
     public var jump: RestingHeartRateJump?
     /// Newest first, the selected day included.
     public var recentNights: [NightRecoverySummary] = []
+    /// Need, debt, regularity, bedtime and lowest heart rate around the night that ended on `day`.
+    public var sleep: SleepSummary?
 
     public var phase: MedicationPhase? { segment.phase }
+}
+
+public struct SleepSummary: Hashable, Sendable {
+    /// Need of the night that ended on the day.
+    public var need: SleepNeed
+    /// nil when there was no night.
+    public var sleptHours: Double?
+    public var timeInBedHours: Double?
+    /// Debt after that night.
+    public var debtHours: Double
+    /// The last 14 nights, oldest first.
+    public var debt: [SleepDebtNight]
+    public var nightsToHalveDebt: Int?
+    /// Need of the coming night (strain of the day so far, debt after last night).
+    public var tonight: SleepNeed
+    public var bedtime: BedtimePlan?
+    public var regularity: SleepRegularity?
+    public var nadir: NightNadir?
+    /// Rolling mean of the heart rate during the night, for the chart.
+    public var heartRate: [HeartRatePoint]
+
+    /// Asleep / in bed, 0–1.
+    public var efficiency: Double? {
+        guard let sleptHours, let timeInBedHours, timeInBedHours > 0 else { return nil }
+        return min(1, sleptHours / timeInBedHours)
+    }
+
+    /// Slept / need, 0–100.
+    public var performance: Double? {
+        sleptHours.map { min(100, 100 * $0 / max(0.1, need.totalHours)) }
+    }
 }
 
 public struct NightRecoverySummary: Hashable, Sendable {
@@ -82,10 +115,21 @@ public struct WorkoutDetail: Hashable, Sendable {
 public struct MetricsEngine: Sendable {
     public var settings: MetricsSettings
     public var timeZone: TimeZone
+    public var sleepConfig: SleepConfig
 
-    public init(settings: MetricsSettings, timeZone: TimeZone = .current) {
+    public init(settings: MetricsSettings, timeZone: TimeZone = .current, sleepConfig: SleepConfig = .init()) {
         self.settings = settings
         self.timeZone = timeZone
+        self.sleepConfig = sleepConfig
+    }
+
+    /// Strain per day from cached loads (the scale is part of the settings).
+    public func strains(_ loads: [DailyLoad]) -> [LocalDate: Double] {
+        Dictionary(loads.map { ($0.day, settings.scale.strain(fromTRIMP: $0.trimp)) }, uniquingKeysWith: { _, last in last })
+    }
+
+    public func sleepNeeds(nights: [ResolvedNight], strains: [LocalDate: Double]) -> SleepNeedCalculator {
+        SleepNeedCalculator(config: sleepConfig, baseHours: settings.profile.sleepNeedHours, nights: nights, strains: strains)
     }
 
     public func resolvedNights(_ nights: [NightlyRecovery]) -> [ResolvedNight] {
@@ -119,9 +163,60 @@ public struct MetricsEngine: Sendable {
         }, uniquingKeysWith: { first, _ in first })
     }
 
-    public func recovery(for day: LocalDate, nights: [ResolvedNight]) -> RecoveryResult {
+    /// Sleep is compared with the dynamic need of that night (DECISIONS.md, 1); `strains` feed its strain part.
+    public func recovery(for day: LocalDate, nights: [ResolvedNight], strains: [LocalDate: Double] = [:]) -> RecoveryResult {
+        recovery(for: day, nights: nights, needs: sleepNeeds(nights: nights, strains: strains))
+    }
+
+    func recovery(for day: LocalDate, nights: [ResolvedNight], needs: SleepNeedCalculator) -> RecoveryResult {
         RecoveryCalculator(config: settings.recovery)
-            .recovery(for: day, nights: nights, sleepNeedHours: settings.profile.sleepNeedHours, medication: settings.medication)
+            .recovery(for: day, nights: nights, sleepNeedHours: needs.need(for: day).totalHours, medication: settings.medication)
+    }
+
+    /// Recovery of every night, each against its own baseline. Linear in the number of nights: every night
+    /// only sees the slice of its baseline window.
+    public func recoveryHistory(nights: [ResolvedNight], strains: [LocalDate: Double]) -> [LocalDate: RecoveryResult] {
+        let sorted = nights.sorted { $0.night < $1.night }
+        let needs = sleepNeeds(nights: sorted, strains: strains)
+        let calculator = RecoveryCalculator(config: settings.recovery)
+        var result: [LocalDate: RecoveryResult] = [:]
+        var lower = 0
+        for index in sorted.indices {
+            let day = sorted[index].night
+            let windowStart = day.adding(days: -settings.recovery.baselineDays)
+            while sorted[lower].night < windowStart { lower += 1 }
+            result[day] = calculator.recovery(for: day, nights: Array(sorted[lower...index]),
+                                              sleepNeedHours: needs.need(for: day).totalHours, medication: settings.medication)
+        }
+        return result
+    }
+
+    /// Lowest rolling heart rate inside the night's sleep window. `heartRates` should cover the night.
+    public func nightNadir(_ night: ResolvedNight, heartRates: [HeartRateSample]) -> NightNadir? {
+        NightNadirFinder(config: sleepConfig).nadir(heartRateMinutes(heartRates, clusters: []),
+                                                    sleepStart: night.recovery.sleepStart, sleepEnd: night.recovery.sleepEnd)
+    }
+
+    public func sleepSummary(day: LocalDate, nights: [ResolvedNight], strains: [LocalDate: Double],
+                             nightHeartRates: [HeartRateSample]) -> SleepSummary {
+        let needs = sleepNeeds(nights: nights, strains: strains)
+        let night = nights.first { $0.night == day }
+        let tonight = needs.need(for: day.adding(days: 1))
+        let minutes = heartRateMinutes(nightHeartRates, clusters: [])
+        let finder = NightNadirFinder(config: sleepConfig)
+        return SleepSummary(
+            need: needs.need(for: day),
+            sleptHours: night.map { $0.recovery.sleepDuration / 3600 },
+            timeInBedHours: night?.recovery.timeInBed.map { $0 / 3600 },
+            debtHours: needs.debt(after: day),
+            debt: needs.debtSeries(through: day),
+            nightsToHalveDebt: needs.nightsToHalveDebt(after: day),
+            tonight: tonight,
+            bedtime: BedtimeAdvisor(config: sleepConfig, timeZone: timeZone).plan(for: tonight.night, need: tonight, nights: nights),
+            regularity: SleepRegularityCalculator(config: sleepConfig, timeZone: timeZone).regularity(of: day, nights: nights),
+            nadir: night.flatMap { finder.nadir(minutes, sleepStart: $0.recovery.sleepStart, sleepEnd: $0.recovery.sleepEnd) },
+            heartRate: night.map { finder.curve(minutes, sleepStart: $0.recovery.sleepStart, sleepEnd: $0.recovery.sleepEnd) } ?? []
+        )
     }
 
     public func restingHeartRateJump(nights: [ResolvedNight], asOf day: LocalDate) -> RestingHeartRateJump? {
@@ -158,12 +253,17 @@ public struct MetricsEngine: Sendable {
         return DayComputation(strain: calculator.dayStrain(minutes, day: day, timeZone: timeZone), workouts: summaries)
     }
 
+    /// `nightHeartRates` cover the night that ended on `day` (for its lowest heart rate).
     public func dashboard(day: LocalDate, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
-                          nights: [NightlyRecovery], loads: [DailyLoad], workoutPeaks: [WorkoutPeak] = []) -> Dashboard {
+                          nights: [NightlyRecovery], loads: [DailyLoad], workoutPeaks: [WorkoutPeak] = [],
+                          nightHeartRates: [HeartRateSample] = []) -> Dashboard {
         let resolved = resolvedNights(nights)
         let bounds = bounds(nights: resolved, asOf: day, workoutPeaks: workoutPeaks)
         let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: bounds)
-        let recovery = recovery(for: day, nights: resolved)
+        var strains = strains(loads.filter { $0.day != day })
+        strains[day] = computation.strain.strain
+        let needs = sleepNeeds(nights: resolved, strains: strains)
+        let recovery = recovery(for: day, nights: resolved, needs: needs)
         let segment = schedule.segment(on: day)
         let night = resolved.first { $0.night == day }
 
@@ -175,15 +275,16 @@ public struct MetricsEngine: Sendable {
 
         return Dashboard(
             day: day, strain: computation.strain, workouts: computation.workouts, recovery: recovery, night: night,
-            sleepPerformance: night.map { min(100, 100 * $0.recovery.sleepDuration / (settings.profile.sleepNeedHours * 3600)) },
+            sleepPerformance: night.map { min(100, 100 * $0.recovery.sleepDuration / (needs.need(for: day).totalHours * 3600)) },
             target: target, load: loadPoint, bounds: bounds, segment: segment,
             maxHeartRate: boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks),
             jump: restingHeartRateJump(nights: resolved, asOf: day),
             recentNights: (0..<7).map { offset in
                 let past = day.adding(days: -offset)
                 return NightRecoverySummary(day: past, night: resolved.first { $0.night == past },
-                                            recovery: offset == 0 ? recovery : self.recovery(for: past, nights: resolved))
-            }
+                                            recovery: offset == 0 ? recovery : self.recovery(for: past, nights: resolved, needs: needs))
+            },
+            sleep: sleepSummary(day: day, nights: resolved, strains: strains, nightHeartRates: nightHeartRates)
         )
     }
 

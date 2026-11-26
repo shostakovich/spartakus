@@ -59,7 +59,10 @@ struct MedicationTests {
                 #expect(engine.bounds(nights: all, asOf: d(offset)) == settings.profile.heartRateBounds(baselineResting: legacyResting))
                 #expect(engine.bounds(nights: all, asOf: d(offset), workoutPeaks: (0..<20).map { WorkoutPeak(day: d(-$0), bpm: 150) })
                         == settings.profile.heartRateBounds(baselineResting: legacyResting))
-                let expected = legacyRecovery(for: d(offset), nights: all, sleepNeedHours: 8)
+                // Sleep compares with the dynamic need of the night (DECISIONS.md, 1); phases change nothing else.
+                let need = engine.sleepNeeds(nights: all, strains: [:]).need(for: d(offset)).totalHours
+                #expect(need > 8)
+                let expected = legacyRecovery(for: d(offset), nights: all, sleepNeedHours: need)
                 let actual = engine.recovery(for: d(offset), nights: all).score
                 #expect(expected != nil)
                 #expect(actual?.value == expected)

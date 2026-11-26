@@ -120,6 +120,27 @@ public struct DailyActivity: Hashable, Codable, Sendable {
     }
 }
 
+/// A mindfulness session (HealthKit `mindfulSession`), for the Meditation auto tag.
+public struct MindfulSession: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var start: Date
+    public var end: Date
+    /// Local day of the start.
+    public var day: LocalDate
+    public var sourceBundleID: String?
+
+    public init(ref: SourceRef, start: Date, end: Date, day: LocalDate, sourceBundleID: String? = nil) {
+        self.ref = ref
+        self.start = start
+        self.end = max(end, start)
+        self.day = day
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
+    public var minutes: Double { end.timeIntervalSince(start) / 60 }
+}
+
 public enum VitalKind: String, Codable, Sendable, CaseIterable {
     /// HealthKit `walkingHeartRateAverage`, bpm.
     case walkingHeartRate

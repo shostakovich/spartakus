@@ -53,6 +53,10 @@ public struct RecoveryScore: Hashable, Sendable {
     public var baselineNights: Int = 0
     public var sleepDeltaHours: Double = 0
     public var temperatureDeviation: Double?
+    /// The need the sleep component compared against (dynamic, see `SleepNeedCalculator`).
+    public var sleepNeedHours: Double = 8
+    /// `RecoveryWeights.spread` the score was mapped with.
+    public var spread: Double = 1.5
 }
 
 public enum RecoveryResult: Hashable, Sendable {
@@ -73,7 +77,8 @@ public struct RecoveryCalculator: Sendable {
     }
 
     /// The baseline only holds nights of the same medication phase, so after a change recovery calibrates again.
-    /// Without phases this is the plain 60-day baseline.
+    /// Without phases this is the plain 60-day baseline. `sleepNeedHours` is the need of that very night
+    /// (DECISIONS.md, 1).
     public func recovery(for day: LocalDate, nights: [ResolvedNight], sleepNeedHours: Double,
                          medication: MedicationSettings = .init()) -> RecoveryResult {
         guard let today = nights.first(where: { $0.night == day })?.recovery else { return .noData }
@@ -118,7 +123,8 @@ public struct RecoveryCalculator: Sendable {
             hrvZ: hrvZ, restingHeartRateZ: rhrZ, sleepZ: sleepZ, temperaturePenalty: penalty,
             hrvBaseline: hrvStats.map { exp($0.mean) }, restingHeartRateBaseline: rhrStats?.mean,
             weights: ComponentWeights(hrv: weights.hrv, restingHeartRate: weights.restingHeartRate, sleep: weights.sleep),
-            baselineNights: usable.count, sleepDeltaHours: sleepDeltaHours, temperatureDeviation: today.temperatureDeviation
+            baselineNights: usable.count, sleepDeltaHours: sleepDeltaHours, temperatureDeviation: today.temperatureDeviation,
+            sleepNeedHours: sleepNeedHours, spread: weights.spread
         ))
     }
 
@@ -160,5 +166,72 @@ extension RecoveryScore {
         if let hrvZ, hrvZ <= -1.5 { return .lowHRV }
         if let restingHeartRateZ, restingHeartRateZ <= -1.5, weights.restingHeartRate >= 0.2 { return .highRestingHeartRate }
         return nil
+    }
+}
+
+// MARK: Breakdown in points
+
+public enum RecoveryComponent: String, Hashable, Sendable, CaseIterable {
+    case hrv
+    case restingHeartRate
+    case sleep
+    case temperature
+}
+
+/// Recovery as "normal 50" plus points per component, e.g. 50 + 16 + 4 − 12 = 58.
+public struct RecoveryBreakdown: Hashable, Sendable {
+    public struct Part: Hashable, Sendable {
+        public var component: RecoveryComponent
+        /// Rounded so that all parts add up to `total − 50`.
+        public var points: Int
+        public var exactPoints: Double
+        /// nil for the temperature penalty.
+        public var weight: Double?
+    }
+
+    public static let normal = 50
+    /// The rounded recovery.
+    public var total: Int
+    /// HRV, resting HR, sleep (each only when it has a value), temperature only when it costs points.
+    public var parts: [Part]
+
+    public func part(_ component: RecoveryComponent) -> Part? { parts.first { $0.component == component } }
+}
+
+extension RecoveryScore {
+    /// Splits (recovery − 50) across the components in proportion to their weighted z. The score is
+    /// `100 · Φ(spread · x)` with `x = Σ wᵢzᵢ / Σ wᵢ − penalty`, so each component gets `(value − 50) · cᵢ / x`;
+    /// near x = 0 the slope of that curve is used, which keeps the split stable.
+    public var breakdown: RecoveryBreakdown {
+        let components: [(RecoveryComponent, Double?, Double)] = [
+            (.hrv, hrvZ, weights.hrv), (.restingHeartRate, restingHeartRateZ, weights.restingHeartRate), (.sleep, sleepZ, weights.sleep),
+        ]
+        let available = components.compactMap { component, z, weight in z.map { (component, $0, weight) } }
+        let weightSum = available.map(\.2).reduce(0, +)
+        var contributions = available.map { ($0.0, weightSum > 0 ? $0.1 * $0.2 / weightSum : 0, Optional($0.2)) }
+        if temperaturePenalty > 0 { contributions.append((.temperature, -temperaturePenalty, nil)) }
+        let x = contributions.map(\.1).reduce(0, +)
+        let slopeAtZero = 100 * spread / (2 * Double.pi).squareRoot()
+        let factor = abs(x) > 1e-6 ? (value - 50) / x : slopeAtZero
+        let exact = contributions.map { ($0.0, $0.1 * factor, $0.2) }
+
+        let total = Int(value.rounded())
+        let target = total - RecoveryBreakdown.normal
+        // Largest remainder: round towards zero, then hand out the missing points by the biggest remainders.
+        var points = exact.map { Int($0.1.rounded(.towardZero)) }
+        var missing = target - points.reduce(0, +)
+        let order = exact.indices.sorted { lhs, rhs in
+            let a = exact[lhs].1 - Double(points[lhs]), b = exact[rhs].1 - Double(points[rhs])
+            return missing > 0 ? a > b : a < b
+        }
+        var index = 0
+        while missing != 0, !order.isEmpty {
+            points[order[index % order.count]] += missing > 0 ? 1 : -1
+            missing += missing > 0 ? -1 : 1
+            index += 1
+        }
+        return RecoveryBreakdown(total: total, parts: exact.enumerated().map { offset, entry in
+            RecoveryBreakdown.Part(component: entry.0, points: points[offset], exactPoints: entry.1, weight: entry.2)
+        })
     }
 }

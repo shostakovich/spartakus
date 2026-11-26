@@ -71,7 +71,7 @@ struct MetricsEngineTests {
         #expect(tomorrow.workouts.isEmpty)
     }
 
-    @Test func dashboardCombinesRecoveryLoadAndTarget() {
+    @Test func dashboardCombinesRecoveryLoadAndTarget() throws {
         let nights = (0...30).map { Fixtures.night(.ouraAPI, day.adding(days: -$0).description, hrv: 50 + Double($0 % 4), lowestHR: 50 + Double($0 % 3)) }
         let loads = (1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
 
@@ -79,7 +79,11 @@ struct MetricsEngineTests {
 
         #expect(dashboard.recovery.score != nil)
         #expect(dashboard.night?.recovery.ref.source == .ouraAPI)
-        #expect(dashboard.sleepPerformance == 100)
+        // 120 TRIMP the day before raise the need above the 8 h base, so 8 h asleep is a bit short.
+        let need = try #require(dashboard.sleep?.need)
+        #expect(need.strainHours > 0.15)
+        #expect(abs(dashboard.sleepPerformance! - 100 * 8 / need.totalHours) < 1e-9)
+        #expect(dashboard.recovery.score?.sleepNeedHours == need.totalHours)
         #expect(dashboard.load?.trimp == 0)
         #expect(dashboard.bounds.resting == 51)
         #expect(dashboard.target.range.lowerBound > 0)
