@@ -153,3 +153,39 @@ public struct Deletion: Hashable, Sendable {
         Deletion(sources: Set(DataSource.allCases.filter(\.isHealthKit)), recordID: uuid)
     }
 }
+
+/// Nights reach back much further than heart rate: they are cheap (one per day) and carry resting HR and HRV
+/// for trends. An importer fetches the older ones once and records how far back it went in its anchor.
+public struct NightBackfill: Hashable, Sendable {
+    static let tokenKey = "nightsBackfilledFrom"
+
+    /// First day to fetch.
+    public var from: LocalDate
+    /// Last day to fetch (the day before the regular history starts).
+    public var through: LocalDate
+
+    /// nil when the anchor already reaches back to `today − historyDays`.
+    public static func pending(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int) -> NightBackfill? {
+        let target = today.adding(days: -historyDays)
+        let through = today.adding(days: -regularHistoryDays - 1)
+        guard target <= through else { return nil }
+        if let done = tokens[tokenKey].flatMap({ LocalDate(isoString: String(decoding: $0, as: UTF8.self)) }), done <= target { return nil }
+        return NightBackfill(from: target, through: through)
+    }
+
+    public static func markDone(_ tokens: inout [String: Data], today: LocalDate, historyDays: Int) {
+        tokens[tokenKey] = Data(today.adding(days: -historyDays).description.utf8)
+    }
+
+    public func interval(in timeZone: TimeZone) -> DateInterval {
+        DateInterval(start: from.startDate(in: timeZone), end: through.adding(days: 1).startDate(in: timeZone))
+    }
+
+    /// Consecutive ranges of at most `days` days, oldest first.
+    public func chunks(days: Int) -> [ClosedRange<LocalDate>] {
+        stride(from: 0, through: from.days(until: through), by: days).map { offset in
+            let start = from.adding(days: offset)
+            return start...min(through, start.adding(days: days - 1))
+        }
+    }
+}

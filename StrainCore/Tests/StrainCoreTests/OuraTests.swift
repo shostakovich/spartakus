@@ -119,7 +119,7 @@ struct OuraImporterTests {
     @Test func initialSyncFetchesHistoryAndReplacesWindow() async throws {
         let client = MockOuraFetching()
         client.workoutList = [OuraWorkout(id: "w", activity: "running", startDatetime: "2026-11-24T08:00:00+00:00", endDatetime: "2026-11-24T09:00:00+00:00")]
-        let importer = OuraImporter(client: client, timeZone: Fixtures.utc, initialHistoryDays: 10, heartRateChunkDays: 7, now: { [now] in now })
+        let importer = OuraImporter(client: client, timeZone: Fixtures.utc, initialHistoryDays: 10, nightHistoryDays: 10, heartRateChunkDays: 7, now: { [now] in now })
 
         let result = try await importer.importChanges(since: nil)
 
@@ -255,5 +255,54 @@ struct OuraAuthenticatorTests {
             _ = try await authenticator(secret: "s", store: store, web: MockWebAuthenticator { $0 }, http: http).accessToken()
         }
         #expect(store.token.current == nil)
+    }
+}
+
+@Suite("Night backfill")
+struct NightBackfillTests {
+    let now = Fixtures.date("2026-11-25T12:00:00Z")
+    let today = LocalDate(year: 2026, month: 11, day: 25)
+
+    @Test func pendingUntilMarkedThenNeverAgain() {
+        let pending = NightBackfill.pending(tokens: [:], today: today, historyDays: 1000, regularHistoryDays: 120)
+        #expect(pending == NightBackfill(from: today.adding(days: -1000), through: today.adding(days: -121)))
+
+        var tokens: [String: Data] = [:]
+        NightBackfill.markDone(&tokens, today: today, historyDays: 1000)
+        #expect(NightBackfill.pending(tokens: tokens, today: today, historyDays: 1000, regularHistoryDays: 120) == nil)
+        #expect(NightBackfill.pending(tokens: tokens, today: today.adding(days: 30), historyDays: 1000, regularHistoryDays: 120) == nil)
+        // A longer history later fetches again.
+        #expect(NightBackfill.pending(tokens: tokens, today: today, historyDays: 2000, regularHistoryDays: 120) != nil)
+        #expect(NightBackfill.pending(tokens: [:], today: today, historyDays: 120, regularHistoryDays: 120) == nil)
+    }
+
+    @Test func chunksCoverTheRangeWithoutGaps() {
+        let backfill = NightBackfill(from: LocalDate(year: 2020, month: 1, day: 1), through: LocalDate(year: 2021, month: 6, day: 30))
+        let chunks = backfill.chunks(days: 365)
+        #expect(chunks.count == 2)
+        #expect(chunks[0].lowerBound == backfill.from)
+        #expect(chunks[0].upperBound.adding(days: 1) == chunks[1].lowerBound)
+        #expect(chunks[1].upperBound == backfill.through)
+    }
+
+    @Test func ouraFetchesOlderNightsOnceAndReplacesThatRange() async throws {
+        let client = MockOuraFetching()
+        client.sleeps = [OuraSleep(id: "old", day: "2024-03-10", bedtimeStart: "2024-03-09T23:00:00+00:00",
+                                   bedtimeEnd: "2024-03-10T07:00:00+00:00", type: "long_sleep", totalSleepDuration: 27_000, lowestHeartRate: 52)]
+        let importer = OuraImporter(client: client, timeZone: Fixtures.utc, initialHistoryDays: 10, nightHistoryDays: 1000, now: { [now] in now })
+
+        let first = try await importer.importChanges(since: SyncAnchor(lastSync: Fixtures.date("2026-11-24T06:00:00Z")))
+        #expect(first.batch.nights.map(\.ref.recordID) == ["old"])
+        let backfillScope = try #require(first.batch.replacing.first { $0.kind == .night && $0.interval.start == today.adding(days: -1000).startDate(in: Fixtures.utc) })
+        #expect(backfillScope.interval.end == today.adding(days: -10).startDate(in: Fixtures.utc))
+        // 990 days in yearly chunks, plus the regular window.
+        #expect(client.calls.current.filter { $0.hasPrefix("sleep") }.count == 4)
+        #expect(client.calls.current.filter { $0.hasPrefix("readiness") }.count == 4)
+        #expect(first.batch.heartRates.isEmpty)
+
+        let calls = client.calls.current.count
+        let second = try await importer.importChanges(since: first.anchor)
+        #expect(second.batch.nights.isEmpty)
+        #expect(client.calls.current.dropFirst(calls).filter { $0.hasPrefix("sleep") }.count == 1)
     }
 }

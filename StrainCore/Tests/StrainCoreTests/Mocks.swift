@@ -52,7 +52,7 @@ final class MockOuraFetching: OuraFetching, @unchecked Sendable {
 
     func sleep(from: LocalDate, to: LocalDate) async throws -> [OuraSleep] {
         calls.withValue { $0.append("sleep \(from) \(to)") }
-        return sleeps
+        return sleeps.filter { LocalDate(isoString: $0.day).map { (from...to).contains($0) } ?? true }
     }
 
     func dailyReadiness(from: LocalDate, to: LocalDate) async throws -> [OuraDailyReadiness] {

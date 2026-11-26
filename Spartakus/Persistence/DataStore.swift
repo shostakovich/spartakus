@@ -204,6 +204,12 @@ actor DataStore: CanonicalStore {
         }
     }
 
+    func earliestHeartRateDay() throws -> LocalDate? {
+        var descriptor = FetchDescriptor<HeartRateRecord>(sortBy: [SortDescriptor(\.timestamp)])
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first.map { LocalDate($0.timestamp, in: timeZone) }
+    }
+
     func earliestDataDay() throws -> LocalDate? {
         var descriptor = FetchDescriptor<HeartRateRecord>(sortBy: [SortDescriptor(\.timestamp)])
         descriptor.fetchLimit = 1
@@ -218,9 +224,11 @@ actor DataStore: CanonicalStore {
 
     /// Recomputes and caches daily TRIMP/strain and workout peaks for the given days. When the new peaks change
     /// a phase's max HR estimate, the other days of that phase are recomputed too.
+    /// Days before the first heart-rate sample have no load and are skipped (nights reach back years).
     func recomputeLoads(days: Set<LocalDate>, engine: MetricsEngine) throws {
         let today = LocalDate(.now, in: timeZone)
-        let sorted = days.filter { $0 <= today }.sorted()
+        guard let firstHeartRate = try earliestHeartRateDay() else { return }
+        let sorted = days.filter { $0 <= today && $0 >= firstHeartRate }.sorted()
         guard let first = sorted.first, let last = sorted.last else { return }
         let nights = engine.resolvedNights(try self.nights(from: first.adding(days: -31), through: last))
         let overrides = try overrides()
@@ -244,7 +252,8 @@ actor DataStore: CanonicalStore {
         let stale = engine.schedule.segments.filter { segment in
             engine.maxHeartRate(in: segment, workoutPeaks: peaksBefore).value != engine.maxHeartRate(in: segment, workoutPeaks: peaksAfter).value
         }
-        guard !stale.isEmpty, let earliest = try earliestDataDay() else { return }
+        guard !stale.isEmpty else { return }
+        let earliest = firstHeartRate
         let redo = stale.flatMap { segment in
             LocalDate.range(max(segment.start ?? earliest, earliest), through: min(segment.end ?? today, today))
         }

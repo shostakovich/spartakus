@@ -31,13 +31,15 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
     static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
 
     private let vitalHistoryDays: Int
+    private let nightHistoryDays: Int
 
     init(store: HKHealthStore = HKHealthStore(), timeZone: TimeZone = .current, initialHistoryDays: Int = 120,
-         vitalHistoryDays: Int = 3 * 365, overlapDays: Int = 3) {
+         vitalHistoryDays: Int = 3 * 365, nightHistoryDays: Int = 10 * 365, overlapDays: Int = 3) {
         self.store = store
         self.timeZone = timeZone
         self.initialHistoryDays = initialHistoryDays
         self.vitalHistoryDays = vitalHistoryDays
+        self.nightHistoryDays = nightHistoryDays
         self.overlapDays = overlapDays
     }
 
@@ -93,6 +95,17 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
             ReplaceScope(sources: healthKitSources, kind: .night, interval: window),
             ReplaceScope(sources: healthKitSources, kind: .activity, interval: window),
         ]
+
+        // Older nights once, in half-year chunks (the sleep-window heart-rate query grows with every night).
+        let today = LocalDate(now, in: timeZone)
+        if let backfill = NightBackfill.pending(tokens: tokens, today: today, historyDays: nightHistoryDays, regularHistoryDays: initialHistoryDays) {
+            for chunk in backfill.chunks(days: 180) {
+                let interval = DateInterval(start: chunk.lowerBound.startDate(in: timeZone), end: chunk.upperBound.adding(days: 1).startDate(in: timeZone))
+                batch.nights += try await nights(in: interval)
+            }
+            batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .night, interval: backfill.interval(in: timeZone)))
+        }
+        NightBackfill.markDone(&tokens, today: today, historyDays: nightHistoryDays)
         return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: now))
     }
 

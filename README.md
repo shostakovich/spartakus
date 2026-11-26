@@ -240,8 +240,10 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 
 - No background sync yet; data syncs on launch, pull-to-refresh and the sync button.
 - Data is not shared between devices (no CloudKit); the Mac only sees Oura data.
-- HealthKit history import is limited to 120 days (enough for the 60-day baseline and CTL); vitals go back
-  3 years. Resting HR and HRV trends therefore only reach as far back as the stored nights.
+- Heart rate and workouts are imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
+  resting HR, HRV, temperature) are backfilled once for 10 years from Oura and HealthKit (`NightBackfill`,
+  marked in the importer's anchor), vitals for 3 years. Days before the first heart-rate sample get no load.
+  The first sync after the update and the iCloud upload of those days take a while.
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication
   phases. Update all devices.
 - The app icon is empty.

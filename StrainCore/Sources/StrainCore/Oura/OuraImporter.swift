@@ -11,12 +11,16 @@ public struct OuraImporter: SourceImporter {
     private let initialHistoryDays: Int
     private let overlapDays: Int
     private let heartRateChunkDays: Int
+    private let nightHistoryDays: Int
 
+    /// `nightHistoryDays`: sleep and readiness are backfilled this far, once (see `NightBackfill`).
     public init(client: any OuraFetching, timeZone: TimeZone = .current, initialHistoryDays: Int = 120,
-                overlapDays: Int = 3, heartRateChunkDays: Int = 7, now: @escaping @Sendable () -> Date = Date.init) {
+                nightHistoryDays: Int = 10 * 365, overlapDays: Int = 3, heartRateChunkDays: Int = 7,
+                now: @escaping @Sendable () -> Date = Date.init) {
         self.client = client
         self.timeZone = timeZone
         self.initialHistoryDays = initialHistoryDays
+        self.nightHistoryDays = nightHistoryDays
         self.overlapDays = overlapDays
         self.heartRateChunkDays = heartRateChunkDays
         self.now = now
@@ -36,14 +40,28 @@ public struct OuraImporter: SourceImporter {
         async let activity = client.dailyActivity(from: firstDay, to: lastDay)
         let heartRates = try await fetchHeartRate(window)
 
-        let batch = ImportBatch(
+        var batch = ImportBatch(
             workouts: OuraMapper.workouts(try await workouts),
             heartRates: OuraMapper.heartRates(heartRates),
             nights: OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness),
             activities: OuraMapper.activities(try await activity),
             replacing: RecordKind.allCases.map { ReplaceScope(sources: [.ouraAPI], kind: $0, interval: window) }
         )
-        return ImportResult(batch: batch, anchor: SyncAnchor(lastSync: syncTime))
+
+        var tokens = anchor?.tokens ?? [:]
+        if let backfill = NightBackfill.pending(tokens: tokens, today: today, historyDays: nightHistoryDays, regularHistoryDays: initialHistoryDays) {
+            var oldSleeps: [OuraSleep] = []
+            var oldReadiness: [OuraDailyReadiness] = []
+            for chunk in backfill.chunks(days: 365) {
+                oldSleeps += try await client.sleep(from: chunk.lowerBound, to: chunk.upperBound)
+                oldReadiness += try await client.dailyReadiness(from: chunk.lowerBound, to: chunk.upperBound)
+            }
+            let interval = backfill.interval(in: timeZone)
+            batch.nights += OuraMapper.nights(sleeps: oldSleeps, readiness: oldReadiness).filter { interval.contains($0.sleepEnd) }
+            batch.replacing.append(ReplaceScope(sources: [.ouraAPI], kind: .night, interval: interval))
+        }
+        NightBackfill.markDone(&tokens, today: today, historyDays: nightHistoryDays)
+        return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: syncTime))
     }
 
     private func fetchHeartRate(_ window: DateInterval) async throws -> [OuraHeartRate] {
