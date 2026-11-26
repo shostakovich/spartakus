@@ -20,7 +20,9 @@ only adapts HealthKit, Keychain, `ASWebAuthenticationSession` and SwiftData to t
 
 1. Open `Spartakus.xcodeproj` in Xcode 16 or newer.
 2. Target *Spartakus* → *Signing & Capabilities*: choose your team. The bundle ID is `de.rocu.spartakus`.
-   HealthKit and (on macOS) App Sandbox + outgoing connections are already set in `Config/*.entitlements`.
+   Entitlements live in `Config/`: iOS gets HealthKit; macOS gets App Sandbox, outgoing connections and a
+   keychain access group. Apple's Mac provisioning profiles don't offer HealthKit; the access group makes
+   Xcode provision the Mac build so the data protection keychain works.
 3. Run on an iPhone (HealthKit has real data only on iPhone / iPad). On the Mac the app works with Oura
    data only; Apple Health is not available there.
 4. In the app: *Einstellungen* → *Health-Zugriff anfragen*, then connect Oura (below).
@@ -33,10 +35,13 @@ xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'platform
 ./scripts/test-core.sh        # = swift test in StrainCore
 ```
 
-To install on this Mac without a developer certificate, run `./scripts/install-mac.sh`. It builds Release, signs
-ad hoc with `Config/Spartakus-macOS-local.entitlements` (sandbox + network, no HealthKit, which macOS refuses
-for ad-hoc builds) and copies the app to `/Applications`. Without a provisioning profile the data protection
-keychain is unavailable, so the Oura token falls back to the login keychain.
+To install on a connected iPhone (cable or paired over Wi-Fi, Developer Mode on), run
+`./scripts/install-ios.sh [device]`: it builds, installs and launches the app.
+
+To install on this Mac, run `./scripts/install-mac.sh`. It builds a Release signed with the project's team
+(`-allowProvisioningUpdates` creates the profile) and copies the app to `/Applications`. Builds without a
+provisioning profile can't use the data protection keychain; on macOS the Oura token then falls back to the
+login keychain.
 
 If `xcode-select` points at the Command Line Tools, prefix with
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (or run `sudo xcode-select -s /Applications/Xcode.app`).
@@ -81,6 +86,7 @@ Every source maps to three canonical models in `StrainCore`, each carrying `sour
 | HealthKit, written by Garmin Connect | `garminViaHealthKit` | anchored queries |
 | Oura API | `ouraAPI` | date window: last sync − 3 days … tomorrow, replaced as a whole |
 | HealthKit, written by the Oura app | `ouraViaHealthKit` | anchored queries |
+| HealthKit, written by the Whoop app | `whoopViaHealthKit` | anchored queries |
 | anything else in HealthKit | `otherHealthKit` | anchored queries |
 
 HealthKit sources are classified by `HKSource.bundleIdentifier` and `productType`
@@ -91,24 +97,58 @@ syncs (Oura, HealthKit sleep / HRV / energy) delete whatever the source no longe
 Running the same sync twice gives the same store. Garmin plugs in by implementing `GarminConnectClient` and
 `FITDecoding` and adding a `GarminImporter` to the importer list in `AppModel.sync`.
 
+## iCloud: Health data on Mac and iPad
+
+The Mac has no Health database, so the iPhone ships its data through the private iCloud database.
+Each device has a role (*Einstellungen → iCloud → Rolle dieses Geräts*, stored per device):
+
+- **Datenquelle** (default on iPhone): imports Apple Health and Oura as usual, then `PackageUploader`
+  builds one `DayPackage` per local day and uploads it to CloudKit. A package holds that day's workouts
+  (by start), nights (by wake-up), active energy and heart rate condensed to one value per source and minute
+  (the granularity dedup works on, so results are identical; a test checks this). Packages are JSON, zlib
+  compressed, with a content hash; only days whose hash changed are uploaded again.
+- **Empfänger** (default on Mac and iPad): imports nothing itself. `CloudImporter` fetches changed packages
+  with a CloudKit server change token (like an anchor) and each package replaces everything the receiver has
+  for that day, so it mirrors the source device. Dedup, strain, recovery and load then run locally as usual.
+
+CloudKit layout: container `iCloud.de.rocu.spartakus`, private database, zone `Spartakus`, record type
+`DayPackage` (record name = day, fields `day`, `version`, `contentHash`, asset `payload`). A receiver with an
+older app refuses packages of a newer `version` without moving its change token, so nothing is lost.
+
+Settings and manual overrides sync through iCloud key-value storage: the metrics settings with last writer
+wins, the override log as `LoggedOverride`s (stable id + creation time) merged by id, so every device replays
+the same sequence.
+
+Development builds use CloudKit's development environment. Before a TestFlight/App Store build, deploy the
+schema to production in the CloudKit console.
+
 ## Deduplication
 
-The same workout can arrive five times: Garmin → Apple Health, Apple Watch, Oura API, Oura → Apple Health,
-and later the Garmin API. Dedup never changes stored data; it runs on every read and is deterministic
-(input order does not matter, re-running on its own output gives the same result).
+Several devices are worn at once (Oura, Apple Watch, Garmin, earlier Whoop), so the same workout arrives
+many times: Garmin → Apple Health (possibly twice, or from two Garmin devices), Apple Watch, Oura API,
+Oura → Apple Health, Whoop → Apple Health, and later the Garmin API. Dedup never changes stored data; it runs
+on every read and is deterministic (input order does not matter, re-running on its own output gives the same
+result).
 
 **Workouts** (`WorkoutDeduplicator`)
 
-- Two workouts are duplicates when they overlap at all **and** their activity types are compatible **and**
-  either overlap / union ≥ 0.5 or start and end are each within ±5 min.
+- Two workouts are duplicates when they overlap at all **and** their activity types are compatible **and** one of:
+  - overlap / union ≥ 0.5,
+  - start and end are each within ±5 min,
+  - the same category (not `other`) and ≥ 80 % of the shorter one lies inside the longer one. This catches a
+    recording started late or stopped early, while a short walk detected during a ride stays separate.
 - Activity types map to coarse categories (running, cycling, walking, …). `other` is compatible with
   everything; walking ↔ hiking, running ↔ hiking and strength ↔ cardio are also compatible.
-- Records from the same source never merge with each other.
+- Records of the same source follow the same rules: two Garmin devices both appear as "Garmin via Health", and
+  Garmin Connect sometimes writes a workout twice. Back-to-back workouts never merge because they don't overlap.
+- A merged workout spans all of its members (earliest start to latest end); its strain is computed over that
+  span, so a late-started recording on the primary device doesn't shorten the workout.
 - Clustering is greedy in priority order: the best source seeds a cluster, and every later record joins the
   cluster whose *primary* it matches best. Matching against the primary (not any member) prevents chains
   A≈B≈C from gluing unrelated workouts together.
 - Primary = highest data-quality source. Default (configurable in Einstellungen → Quellen-Priorität):
-  Garmin API > Apple Watch > Garmin via Health > Oura API > Oura via Health > other Health.
+  Garmin API > Apple Watch > Garmin via Health > Whoop via Health > Oura API > Oura via Health > other Health.
+  A saved list gains newly added sources at the end.
 - All members stay linked; the UI shows "Aus N Quellen zusammengeführt".
 
 **Manual overrides** are stored as an ordered log and replayed on every read, so they survive re-syncs:
@@ -130,7 +170,8 @@ sleep stages are turned into sessions by `SleepSessionBuilder` (gaps ≤ 1 h mer
 day wins).
 
 Tested cases include: one ride from three sources, Garmin API beating everything, back-to-back workouts,
-touching workouts within the ±5 min tolerance, a long ride containing a short Oura walk, partial overlaps
+touching workouts within the ±5 min tolerance, a long ride containing a short Oura walk, a late-started Watch
+ride plus a duplicated Garmin ride, two devices of the same source, partial overlaps
 around the 0.5 threshold, time zone labels and a DST switch, no chaining, re-sync after detach/merge, and the
 full day pipeline (three copies of a ride produce the same strain as one).
 

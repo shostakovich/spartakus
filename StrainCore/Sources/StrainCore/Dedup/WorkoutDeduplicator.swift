@@ -16,16 +16,31 @@ public struct WorkoutCluster: Identifiable, Hashable, Sendable {
     public var secondary: [Workout] { Array(members.dropFirst()) }
     public var sources: [DataSource] { members.map(\.source) }
     public var memberRefs: [SourceRef] { members.map(\.ref) }
+
+    /// Spans all members, so a late-started recording on the primary device doesn't cut the workout short.
+    public var start: Date { members.map(\.start).min()! }
+    public var end: Date { members.map(\.end).max()! }
+    public var interval: DateInterval { DateInterval(start: start, end: end) }
+    public var duration: TimeInterval { end.timeIntervalSince(start) }
+
+    public func localDay(fallback: TimeZone) -> LocalDate {
+        let zone = primary.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? fallback
+        return LocalDate(start, in: zone)
+    }
 }
 
 public struct WorkoutDedupConfig: Codable, Sendable, Hashable {
     public var minimumOverlapRatio: Double
     public var endpointTolerance: TimeInterval
+    /// Share of the shorter workout that must lie inside the longer one (same category only).
+    public var minimumContainedRatio: Double
     public var priority: SourcePriority
 
-    public init(minimumOverlapRatio: Double = 0.5, endpointTolerance: TimeInterval = 300, priority: SourcePriority = .defaultWorkouts) {
+    public init(minimumOverlapRatio: Double = 0.5, endpointTolerance: TimeInterval = 300, minimumContainedRatio: Double = 0.8,
+                priority: SourcePriority = .defaultWorkouts) {
         self.minimumOverlapRatio = minimumOverlapRatio
         self.endpointTolerance = endpointTolerance
+        self.minimumContainedRatio = minimumContainedRatio
         self.priority = priority
     }
 }
@@ -69,15 +84,26 @@ public struct WorkoutDeduplicator: Sendable {
 
         return clusters
             .map { WorkoutCluster(primary: $0.members[0], members: $0.members, isManual: $0.isManual) }
-            .sorted { ($0.primary.start, $0.id) < ($1.primary.start, $1.id) }
+            .sorted { ($0.start, $0.id) < ($1.start, $1.id) }
     }
 
     public func isDuplicate(_ a: Workout, _ b: Workout) -> Bool {
         let overlap = overlapDuration(a, b)
         guard overlap > 0, a.category.isCompatible(with: b.category) else { return false }
-        let endpointsMatch = abs(a.start.timeIntervalSince(b.start)) <= config.endpointTolerance
+        return endpointsMatch(a, b) || overlapRatio(a, b) >= config.minimumOverlapRatio || isContained(a, b, overlap: overlap)
+    }
+
+    private func endpointsMatch(_ a: Workout, _ b: Workout) -> Bool {
+        abs(a.start.timeIntervalSince(b.start)) <= config.endpointTolerance
             && abs(a.end.timeIntervalSince(b.end)) <= config.endpointTolerance
-        return endpointsMatch || overlapRatio(a, b) >= config.minimumOverlapRatio
+    }
+
+    /// A recording started late or stopped early: the same activity, mostly inside the other one.
+    /// Requires the exact same category, so a short walk detected during a ride never merges.
+    private func isContained(_ a: Workout, _ b: Workout, overlap: TimeInterval) -> Bool {
+        let shorter = min(a.duration, b.duration)
+        return a.category == b.category && a.category != .other && shorter > 0
+            && overlap / shorter >= config.minimumContainedRatio
     }
 
     private struct Builder {
@@ -87,7 +113,6 @@ public struct WorkoutDeduplicator: Sendable {
     }
 
     private func canJoin(_ workout: Workout, _ cluster: Builder, _ overrides: ResolvedOverrides) -> Bool {
-        guard !cluster.members.contains(where: { $0.source == workout.source }) else { return false }
         guard !cluster.members.contains(where: { overrides.areApart(workout.ref, $0.ref) }) else { return false }
         return isDuplicate(cluster.primary, workout)
     }

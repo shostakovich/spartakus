@@ -94,7 +94,11 @@ public struct StrainCalculator: Sendable {
     }
 
     public func workoutStrain(_ workout: Workout, minutes: [HeartRateMinute]) -> WorkoutStrain {
-        let parts = segments(minutes, in: workout.interval)
+        workoutStrain(over: workout.interval, minutes: minutes)
+    }
+
+    public func workoutStrain(over interval: DateInterval, minutes: [HeartRateMinute]) -> WorkoutStrain {
+        let parts = segments(minutes, in: interval)
         let zones = HeartRateZones(maxHeartRate: bounds.max)
         var zoneSeconds: [Int: TimeInterval] = [:]
         var total = 0.0, weighted = 0.0, duration = 0.0

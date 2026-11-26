@@ -10,6 +10,8 @@ final class AppModel {
     let store: DataStore
     private let healthKit: HealthKitImporter?
     private var ouraAuth: OuraAuthenticator?
+    private let cloudStore = CloudKitPackageStore()
+    private let cloudSettings = CloudSettingsSync()
 
     var selectedDay = LocalDate(.now, in: .current)
     private(set) var dashboard: Dashboard?
@@ -22,6 +24,7 @@ final class AppModel {
     private(set) var syncFailures: [String: String] = [:]
     private(set) var isOuraConnected = false
     private(set) var ouraTokenExpiry: Date?
+    private(set) var lastUpload: (date: Date, days: Int)?
     var errorMessage: String?
 
     var isHealthKitAvailable: Bool { healthKit != nil }
@@ -36,6 +39,10 @@ final class AppModel {
     }
 
     func start() async {
+        cloudSettings.start { [weak self] in
+            Task { await self?.pullCloudSettings() }
+        }
+        await pullCloudSettings()
         await refreshOuraStatus()
         await refresh()
         await sync()
@@ -48,10 +55,15 @@ final class AppModel {
         isSyncing = true
         defer { isSyncing = false }
 
+        let isSource = settings.deviceRole == .source
         var importers: [any SourceImporter] = []
-        if let healthKit { importers.append(healthKit) }
-        if isOuraConnected, let ouraAuth {
-            importers.append(OuraImporter(client: OuraAPIClient(http: URLSession.shared, tokens: ouraAuth)))
+        if isSource {
+            if let healthKit { importers.append(healthKit) }
+            if isOuraConnected, let ouraAuth {
+                importers.append(OuraImporter(client: OuraAPIClient(http: URLSession.shared, tokens: ouraAuth)))
+            }
+        } else {
+            importers.append(CloudImporter(remote: cloudStore))
         }
         guard !importers.isEmpty else { return }
 
@@ -67,6 +79,7 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        if isSource { await uploadPackages(changedDays: report.affectedDays.union([today, today.adding(days: -1)]), force: full) }
         await refreshOuraStatus()
         await refresh()
     }
@@ -106,22 +119,56 @@ final class AppModel {
     // MARK: Dedup overrides
 
     func split(member: SourceRef, from cluster: WorkoutCluster) async {
-        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), day: cluster.primary.localDay(fallback: .current))
+        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), day: cluster.localDay(fallback: .current))
     }
 
     func merge(_ clusters: [WorkoutCluster]) async {
-        guard let day = clusters.first?.primary.localDay(fallback: .current) else { return }
+        guard let day = clusters.first?.localDay(fallback: .current) else { return }
         await applyOverride(.merge(clusters.flatMap(\.memberRefs)), day: day)
     }
 
     private func applyOverride(_ override: DedupOverride, day: LocalDate) async {
         do {
             try await store.addOverride(override)
+            cloudSettings.push(overrides: try await store.loggedOverrides())
             try await store.recomputeLoads(days: [day], engine: engine)
             await refresh()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    // MARK: iCloud
+
+    private func uploadPackages(changedDays: Set<LocalDate>, force: Bool) async {
+        do {
+            let uploaded = try await PackageUploader(local: store, remote: cloudStore).upload(changedDays: changedDays, force: force)
+            lastUpload = (.now, uploaded.count)
+            syncFailures["icloud"] = nil
+        } catch {
+            syncFailures["icloud"] = String(describing: error)
+        }
+    }
+
+    /// Settings changed on this device: share them and recompute.
+    func metricsChanged() async {
+        cloudSettings.push(metrics: settings.metrics)
+        await recomputeAll()
+    }
+
+    private func pullCloudSettings() async {
+        var changed = false
+        if let remote = cloudSettings.remoteMetrics, remote != settings.metrics {
+            settings.metrics = remote
+            changed = true
+        }
+        do {
+            if try await store.mergeOverrides(cloudSettings.remoteOverrides) { changed = true }
+            cloudSettings.push(overrides: try await store.loggedOverrides())
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        if changed { await recomputeAll() }
     }
 
     func detail(clusterID: String, day: LocalDate) async -> WorkoutDetail? {

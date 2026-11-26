@@ -125,14 +125,40 @@ final class OverrideRecord {
     var sequence: Int
     var createdAt: Date
     var payload: Data
+    /// Stable identity for merging logs across devices; nil for records created before iCloud sync.
+    var uuid: String?
 
     init(sequence: Int, override: DedupOverride) throws {
         self.sequence = sequence
         createdAt = .now
         payload = try JSONEncoder().encode(override)
+        uuid = UUID().uuidString
+    }
+
+    init(_ logged: LoggedOverride) throws {
+        sequence = 0
+        createdAt = logged.createdAt
+        payload = try JSONEncoder().encode(logged.override)
+        uuid = logged.id
     }
 
     var override: DedupOverride? { try? JSONDecoder().decode(DedupOverride.self, from: payload) }
+
+    var logged: LoggedOverride? {
+        guard let uuid, let override else { return nil }
+        return LoggedOverride(id: uuid, createdAt: createdAt, override: override)
+    }
+}
+
+@Model
+final class UploadedPackageRecord {
+    @Attribute(.unique) var day: String
+    var contentHash: String
+
+    init(day: LocalDate, contentHash: String) {
+        self.day = day.description
+        self.contentHash = contentHash
+    }
 }
 
 @Model
@@ -162,6 +188,6 @@ final class DailyLoadRecord {
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
         WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self,
-        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self,
+        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, UploadedPackageRecord.self,
     ]
 }

@@ -14,6 +14,7 @@ struct HealthKitMappingTests {
         #expect(HealthKitSourceClassifier.classify(oura) == .ouraViaHealthKit)
         #expect(HealthKitSourceClassifier.classify(garmin) == .garminViaHealthKit)
         #expect(HealthKitSourceClassifier.classify(phone) == .otherHealthKit)
+        #expect(HealthKitSourceClassifier.classify(HealthKitSourceInfo(bundleID: "com.whoop.iphone", productType: "iPhone17,1")) == .whoopViaHealthKit)
         #expect(HealthKitSourceClassifier.classify(HealthKitSourceInfo(bundleID: "com.strava.stravaride", productType: "Watch6,2")) == .appleWatch)
     }
 

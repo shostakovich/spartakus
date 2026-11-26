@@ -99,6 +99,7 @@ extension DataSource {
         case .garminAPI: "Garmin"
         case .appleWatch: "Apple Watch"
         case .garminViaHealthKit: "Garmin via Health"
+        case .whoopViaHealthKit: "Whoop via Health"
         case .ouraAPI: "Oura"
         case .ouraViaHealthKit: "Oura via Health"
         case .otherHealthKit: "Apple Health"
@@ -109,6 +110,7 @@ extension DataSource {
         switch self {
         case .garminAPI, .garminViaHealthKit: .teal
         case .appleWatch: .pink
+        case .whoopViaHealthKit: .yellow
         case .ouraAPI, .ouraViaHealthKit: .indigo
         case .otherHealthKit: .orange
         }

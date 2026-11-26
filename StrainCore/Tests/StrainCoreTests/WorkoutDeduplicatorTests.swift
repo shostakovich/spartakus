@@ -75,7 +75,7 @@ struct WorkoutDeduplicatorTests {
         ("2026-11-20T08:20:00Z", "2026-11-20T09:20:00Z", true),   // 40/80 = 0.5
         ("2026-11-20T08:25:00Z", "2026-11-20T09:25:00Z", false),  // 35/85 < 0.5
         ("2026-11-20T08:04:00Z", "2026-11-20T08:56:00Z", true),   // endpoints within 5 min
-        ("2026-11-20T08:00:00Z", "2026-11-20T08:20:00Z", false),  // 20/60, end 40 min off
+        ("2026-11-20T08:00:00Z", "2026-11-20T08:20:00Z", true),   // 20/60, but stopped early: fully contained
     ])
     func partialOverlapThreshold(start: String, end: String, merges: Bool) {
         let watch = Fixtures.workout(.appleWatch, "w1", "running", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
@@ -102,11 +102,62 @@ struct WorkoutDeduplicatorTests {
         #expect(dedup.deduplicate([watch, oura]).count == 1)
     }
 
-    @Test func sameSourceNeverMergesWithItself() {
-        let first = Fixtures.workout(.appleWatch, "w1", "running", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
-        let second = Fixtures.workout(.appleWatch, "w2", "running", "2026-11-20T08:01:00Z", "2026-11-20T09:00:00Z")
+    @Test func parallelDevicesWithLateStartedWatchAndDuplicatedGarminMergeIntoOneRide() {
+        let garmin = Fixtures.workout(.garminViaHealthKit, "g1", "cycling", "2026-11-25T15:21:00+01:00", "2026-11-25T16:05:00+01:00")
+        let garminCopy = Fixtures.workout(.garminViaHealthKit, "g2", "cycling", "2026-11-25T15:21:00+01:00", "2026-11-25T16:05:00+01:00")
+        let lateWatch = Fixtures.workout(.appleWatch, "w1", "cycling", "2026-11-25T15:43:00+01:00", "2026-11-25T16:06:00+01:00")
+        let oura = Fixtures.workout(.ouraAPI, "o1", "other", "2026-11-25T13:54:00+01:00", "2026-11-25T14:08:00+01:00")
+        let ouraHK = Fixtures.workout(.ouraViaHealthKit, "ohk", "other", "2026-11-25T13:54:00+01:00", "2026-11-25T14:08:00+01:00")
+        let run = Fixtures.workout(.appleWatch, "w2", "running", "2026-11-25T16:18:00+01:00", "2026-11-25T16:32:00+01:00")
+        let yoga = Fixtures.workout(.appleWatch, "w3", "yoga", "2026-11-25T20:14:00+01:00", "2026-11-25T20:26:00+01:00")
+
+        let clusters = dedup.deduplicate([garmin, garminCopy, lateWatch, oura, ouraHK, run, yoga])
+
+        #expect(clusters.count == 4)
+        let ride = clusters[1]
+        #expect(ride.members.count == 3)
+        #expect(ride.primary.ref == lateWatch.ref)
+        #expect(ride.start == garmin.start)
+        #expect(ride.end == lateWatch.end)
+        #expect(ride.duration == 45 * 60)
+    }
+
+    @Test func twoDevicesOfTheSameSourceMerge() {
+        let watch = Fixtures.workout(.garminViaHealthKit, "g1", "running", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
+        let band = Fixtures.workout(.garminViaHealthKit, "g2", "running", "2026-11-20T08:03:00Z", "2026-11-20T09:02:00Z")
+
+        #expect(dedup.deduplicate([watch, band]).count == 1)
+    }
+
+    @Test func sameSourceBackToBackStaysSeparate() {
+        let first = Fixtures.workout(.appleWatch, "w1", "running", "2026-11-20T08:00:00Z", "2026-11-20T08:30:00Z")
+        let second = Fixtures.workout(.appleWatch, "w2", "running", "2026-11-20T08:30:00Z", "2026-11-20T09:00:00Z")
 
         #expect(dedup.deduplicate([first, second]).count == 2)
+    }
+
+    @Test func shortSameActivityInsideLongOneMerges() {
+        let ride = Fixtures.workout(.garminViaHealthKit, "g1", "cycling", "2026-11-20T08:00:00Z", "2026-11-20T11:00:00Z")
+        let ouraRide = Fixtures.workout(.ouraAPI, "o1", "cycling", "2026-11-20T09:00:00Z", "2026-11-20T09:20:00Z")
+
+        let clusters = dedup.deduplicate([ride, ouraRide])
+
+        #expect(clusters.count == 1)
+        #expect(clusters[0].duration == 3 * 3600)
+    }
+
+    @Test func containmentNeedsTheSameCategoryNotJustACompatibleOne() {
+        let hike = Fixtures.workout(.appleWatch, "w1", "hiking", "2026-11-20T08:00:00Z", "2026-11-20T11:00:00Z")
+        let walk = Fixtures.workout(.ouraAPI, "o1", "walking", "2026-11-20T09:00:00Z", "2026-11-20T09:20:00Z")
+
+        #expect(dedup.deduplicate([hike, walk]).count == 2)
+    }
+
+    @Test func partlyContainedRecordingBelowThresholdStaysSeparate() {
+        let ride = Fixtures.workout(.garminViaHealthKit, "g1", "cycling", "2026-11-20T08:00:00Z", "2026-11-20T09:00:00Z")
+        let overhanging = Fixtures.workout(.appleWatch, "w1", "cycling", "2026-11-20T08:50:00Z", "2026-11-20T09:20:00Z")
+
+        #expect(dedup.deduplicate([ride, overhanging]).count == 2)
     }
 
     @Test func duplicateRefsCollapse() {
@@ -153,6 +204,15 @@ struct WorkoutDeduplicatorTests {
             #expect(dedup.deduplicate(workouts.shuffled(using: &generator)) == expected)
         }
         #expect(dedup.deduplicate(expected.flatMap(\.members)) == expected)
+    }
+
+    @Test func savedPriorityGainsNewSourcesAtTheEnd() throws {
+        let saved = Data(#"{"order":["ouraAPI","appleWatch","retiredSource"]}"#.utf8)
+
+        let priority = try JSONDecoder().decode(SourcePriority.self, from: saved)
+
+        #expect(Array(priority.order.prefix(2)) == [.ouraAPI, .appleWatch])
+        #expect(Set(priority.order) == Set(DataSource.allCases))
     }
 
     @Test func respectsConfiguredPriority() {

@@ -46,6 +46,21 @@ struct MetricsEngineTests {
         #expect(abs(split.strain.trimp - merged.strain.trimp) < 0.001)
     }
 
+    @Test func lateStartedPrimaryRecordingStillCountsTheWholeWorkout() {
+        let garmin = Fixtures.workout(.garminViaHealthKit, "g", "cycling", "2026-11-20T15:21:00Z", "2026-11-20T16:05:00Z")
+        let lateWatch = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T15:43:00Z", "2026-11-20T16:06:00Z")
+        let hr = samples(.garminViaHealthKit, from: "2026-11-20T15:21:00Z", minutes: 44, every: 5, bpm: 145, prefix: "g")
+            + samples(.appleWatch, from: "2026-11-20T15:43:00Z", minutes: 23, every: 5, bpm: 145, prefix: "w")
+
+        let both = engine.compute(day: day, workouts: [garmin, lateWatch], heartRates: hr, overrides: [], bounds: bounds)
+        let garminOnly = engine.compute(day: day, workouts: [garmin], heartRates: hr, overrides: [], bounds: bounds)
+
+        #expect(both.workouts.count == 1)
+        #expect(both.workouts[0].cluster.primary.source == .appleWatch)
+        #expect(both.workouts[0].strain.trimp >= garminOnly.workouts[0].strain.trimp)
+        #expect(abs(both.strain.trimp - garminOnly.strain.trimp) < 0.5)
+    }
+
     @Test func workoutsBelongToTheDayTheyStartIn() {
         let lateRide = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T23:30:00Z", "2026-11-21T00:30:00Z")
 

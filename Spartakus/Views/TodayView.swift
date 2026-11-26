@@ -140,7 +140,7 @@ struct WorkoutRow: View {
                 Image(systemName: workout.category.symbol).font(.title2).frame(width: 36).foregroundStyle(Color.strain)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(workout.category.label).font(.headline)
-                    Text("\(Format.time(workout.start)) · \(Format.duration(workout.duration))").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(Format.time(summary.cluster.start)) · \(Format.duration(summary.cluster.duration))").font(.subheadline).foregroundStyle(.secondary)
                     HStack(spacing: 4) {
                         ForEach(summary.cluster.sources, id: \.self) { SourceBadge(source: $0) }
                     }

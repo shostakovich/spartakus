@@ -48,7 +48,7 @@ struct WorkoutDetailView: View {
         let strain = detail.summary.strain
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
             MetricTile(title: "Strain", value: Format.strain(strain.strain), detail: "TRIMP \(Int(strain.trimp.rounded()))", color: .strain)
-            MetricTile(title: "Dauer", value: Format.duration(workout.duration), detail: "\(Format.time(workout.start))–\(Format.time(workout.end))")
+            MetricTile(title: "Dauer", value: Format.duration(detail.summary.cluster.duration), detail: "\(Format.time(detail.summary.cluster.start))–\(Format.time(detail.summary.cluster.end))")
             MetricTile(title: "Ø Herzfrequenz", value: strain.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
                        detail: strain.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
             if let kcal = workout.energyKcal {
@@ -159,7 +159,7 @@ private struct MergeSheet: View {
                         Image(systemName: candidate.primary.category.symbol)
                         VStack(alignment: .leading) {
                             Text(candidate.primary.category.label)
-                            Text("\(Format.time(candidate.primary.start)) · \(Format.duration(candidate.primary.duration))")
+                            Text("\(Format.time(candidate.start)) · \(Format.duration(candidate.duration))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()

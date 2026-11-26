@@ -10,8 +10,11 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settings = model.settings
         Form {
-            ouraSection($settings)
-            healthSection
+            iCloudSection($settings)
+            if model.settings.deviceRole == .source {
+                ouraSection($settings)
+                healthSection
+            }
             profileSection($settings)
             prioritySection($settings)
             dataSection
@@ -26,7 +29,26 @@ struct SettingsView: View {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             appliedMetrics = current
-            await model.recomputeAll()
+            await model.metricsChanged()
+        }
+    }
+
+    private func iCloudSection(_ settings: Bindable<AppSettings>) -> some View {
+        Section {
+            Picker("Rolle dieses Geräts", selection: settings.deviceRole) {
+                Text("Datenquelle").tag(DeviceRole.source)
+                Text("Empfänger").tag(DeviceRole.receiver)
+            }
+            .onChange(of: model.settings.deviceRole) { Task { await model.sync() } }
+            if model.settings.deviceRole == .source, let upload = model.lastUpload {
+                LabeledContent("Zuletzt hochgeladen", value: "\(upload.days) Tage · \(upload.date.formatted(date: .omitted, time: .shortened))")
+            }
+        } header: {
+            Text("iCloud")
+        } footer: {
+            Text(model.settings.deviceRole == .source
+                 ? "Dieses Gerät liest Apple Health und Oura und lädt die Daten pro Tag in deine private iCloud. Mac und iPad übernehmen sie von dort."
+                 : "Dieses Gerät übernimmt alle Daten aus deiner iCloud, so wie die Datenquelle (meist dein iPhone) sie zuletzt hochgeladen hat. Einstellungen und manuelle Zusammenführungen werden zwischen allen Geräten abgeglichen.")
         }
     }
 

@@ -127,13 +127,34 @@ actor DataStore: CanonicalStore {
     }
 
     func overrides() throws -> [DedupOverride] {
-        try modelContext.fetch(FetchDescriptor<OverrideRecord>(sortBy: [SortDescriptor(\.sequence)])).compactMap(\.override)
+        try loggedOverrides().map(\.override)
+    }
+
+    /// Ordered by creation time and id, the same order on every device.
+    func loggedOverrides() throws -> [LoggedOverride] {
+        let records = try modelContext.fetch(FetchDescriptor<OverrideRecord>(sortBy: [SortDescriptor(\.sequence)]))
+        var changed = false
+        for record in records where (record.uuid ?? "").isEmpty {
+            record.uuid = UUID().uuidString
+            changed = true
+        }
+        if changed { try modelContext.save() }
+        return OverrideLog.merge(records.compactMap(\.logged), [])
     }
 
     func addOverride(_ override: DedupOverride) throws {
         let last = try modelContext.fetch(FetchDescriptor<OverrideRecord>(sortBy: [SortDescriptor(\.sequence, order: .reverse)])).first
         modelContext.insert(try OverrideRecord(sequence: (last?.sequence ?? 0) + 1, override: override))
         try modelContext.save()
+    }
+
+    /// Adds overrides made on other devices. Returns true when something was new.
+    func mergeOverrides(_ remote: [LoggedOverride]) throws -> Bool {
+        let known = Set(try loggedOverrides().map(\.id))
+        let new = remote.filter { !known.contains($0.id) }
+        for entry in new { modelContext.insert(try OverrideRecord(entry)) }
+        if !new.isEmpty { try modelContext.save() }
+        return !new.isEmpty
     }
 
     func dailyLoads() throws -> [(load: DailyLoad, strain: Double)] {
@@ -188,7 +209,7 @@ actor DataStore: CanonicalStore {
 
     func clusters(around day: LocalDate, engine: MetricsEngine) throws -> [WorkoutCluster] {
         engine.clusters(try dayInput(day).workouts, overrides: try overrides())
-            .filter { $0.primary.localDay(fallback: timeZone) == day }
+            .filter { $0.localDay(fallback: timeZone) == day }
     }
 
     private func dayInput(_ day: LocalDate) throws -> (workouts: [Workout], heartRates: [HeartRateSample]) {
@@ -197,5 +218,39 @@ actor DataStore: CanonicalStore {
         let hrStart = min(workouts.map(\.start).min() ?? interval.start, interval.start).addingTimeInterval(-900)
         let hrEnd = max(workouts.map(\.end).max() ?? interval.end, interval.end)
         return (workouts, try heartRates(in: DateInterval(start: hrStart, end: hrEnd)))
+    }
+}
+
+extension DataStore: PackageSourceData {
+    func dayRecords(for day: LocalDate, timeZone: TimeZone) async throws -> DayRecords {
+        let interval = day.interval(in: timeZone)
+        let start = interval.start, end = interval.end
+        let nights = try modelContext.fetch(FetchDescriptor<NightRecord>(predicate: #Predicate { $0.sleepEnd >= start && $0.sleepEnd < end }))
+        return DayRecords(
+            workouts: try workouts(in: interval),
+            nights: nights.compactMap(\.recovery),
+            activities: try activities(on: day),
+            heartRates: try heartRates(in: interval)
+        )
+    }
+
+    func dataDays() async throws -> ClosedRange<LocalDate>? {
+        let today = LocalDate(.now, in: timeZone)
+        return try earliestDataDay().map { min($0, today)...today }
+    }
+
+    func uploadedHashes() async throws -> [LocalDate: String] {
+        let records = try modelContext.fetch(FetchDescriptor<UploadedPackageRecord>())
+        return Dictionary(records.compactMap { record in LocalDate(isoString: record.day).map { ($0, record.contentHash) } },
+                          uniquingKeysWith: { _, last in last })
+    }
+
+    func setUploadedHashes(_ hashes: [LocalDate: String]) async throws {
+        for (day, hash) in hashes {
+            let key = day.description
+            try modelContext.delete(model: UploadedPackageRecord.self, where: #Predicate { $0.day == key })
+            modelContext.insert(UploadedPackageRecord(day: day, contentHash: hash))
+        }
+        try modelContext.save()
     }
 }

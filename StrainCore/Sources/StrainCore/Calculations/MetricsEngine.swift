@@ -78,8 +78,8 @@ public struct MetricsEngine: Sendable {
         let allClusters = clusters(workouts, overrides: overrides)
         let minutes = heartRateMinutes(heartRates, clusters: allClusters)
         let summaries = allClusters
-            .filter { $0.primary.localDay(fallback: timeZone) == day }
-            .map { WorkoutSummary(cluster: $0, strain: calculator.workoutStrain($0.primary, minutes: minutes)) }
+            .filter { $0.localDay(fallback: timeZone) == day }
+            .map { WorkoutSummary(cluster: $0, strain: calculator.workoutStrain(over: $0.interval, minutes: minutes)) }
         return DayComputation(strain: calculator.dayStrain(minutes, day: day, timeZone: timeZone), workouts: summaries)
     }
 
@@ -108,11 +108,11 @@ public struct MetricsEngine: Sendable {
                               nights: [NightlyRecovery]) -> WorkoutDetail? {
         let allClusters = clusters(workouts, overrides: overrides)
         guard let cluster = allClusters.first(where: { $0.id == clusterID || $0.memberRefs.map(\.description).contains(clusterID) }) else { return nil }
-        let bounds = bounds(nights: resolvedNights(nights), asOf: cluster.primary.localDay(fallback: timeZone))
+        let bounds = bounds(nights: resolvedNights(nights), asOf: cluster.localDay(fallback: timeZone))
         let minutes = heartRateMinutes(heartRates, clusters: allClusters)
-        let inWorkout = minutes.filter { cluster.primary.interval.contains($0.start) }
+        let inWorkout = minutes.filter { cluster.interval.contains($0.start) }
         return WorkoutDetail(
-            summary: WorkoutSummary(cluster: cluster, strain: strainCalculator(bounds).workoutStrain(cluster.primary, minutes: minutes)),
+            summary: WorkoutSummary(cluster: cluster, strain: strainCalculator(bounds).workoutStrain(over: cluster.interval, minutes: minutes)),
             heartRate: inWorkout, zones: HeartRateZones(maxHeartRate: bounds.max)
         )
     }

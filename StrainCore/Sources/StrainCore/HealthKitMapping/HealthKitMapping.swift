@@ -15,6 +15,7 @@ public enum HealthKitSourceClassifier {
         let bundle = info.bundleID.lowercased()
         if bundle.contains("ouraring") || bundle.contains(".oura") { return .ouraViaHealthKit }
         if bundle.contains("garmin") { return .garminViaHealthKit }
+        if bundle.contains("whoop") { return .whoopViaHealthKit }
         if info.productType?.hasPrefix("Watch") == true { return .appleWatch }
         return .otherHealthKit
     }
