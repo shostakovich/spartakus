@@ -211,11 +211,15 @@ struct BedtimeCard: View {
                 Text(Format.clock(plan.bedtime))
                     .font(.system(size: 52, weight: .bold, design: .rounded)).monospacedDigit()
                     .minimumScaleFactor(0.6)
-                Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.need.totalHours)) h · Wecker ~\(Format.clock(plan.wake))")
+                Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }
             NeedBar(need: plan.need, height: 10)
             NeedLegend(need: plan.need)
+            if plan.isLimited {
+                Text("Der volle Bedarf hieße \(Format.clock(plan.idealBedtime)). Lieber nah an deiner üblichen Zeit bleiben und die Schuld über mehrere Nächte abbauen.")
+                    .font(.footnote).foregroundStyle(Color.sleepSoft)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -400,20 +404,25 @@ struct RecoveryBreakdownCard: View {
                 .font(.subheadline.weight(.semibold)).fontDesign(.rounded).foregroundStyle(.secondary)
             }
             if !compact { Text(Narrative.breakdownSentence(breakdown)).font(.subheadline).foregroundStyle(.secondary) }
-            VStack(spacing: 10) {
+            // The first column takes what its labels need; the bars get the rest.
+            let scale = Double(max(20, breakdown.parts.map { abs($0.points) }.max() ?? 0))
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
                 ForEach(breakdown.parts, id: \.component) { part in
-                    row(part)
+                    row(part, scale: scale)
                 }
-                HStack(spacing: 10) {
-                    Color.clear.frame(width: compact ? 70 : 92, height: 1)
+                GridRow {
+                    Color.clear.frame(width: 1, height: 1)
+                    if compact { Color.clear.frame(width: 1, height: 1) }
                     HStack {
                         Text("← schlechter")
-                        Spacer()
+                        Spacer(minLength: 4)
                         Text("Normal").fontWeight(.semibold)
-                        Spacer()
+                        Spacer(minLength: 4)
                         Text("besser →")
                     }
-                    Color.clear.frame(width: 54, height: 1)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    Color.clear.frame(width: 1, height: 1)
                 }
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -430,19 +439,20 @@ struct RecoveryBreakdownCard: View {
         }
     }
 
-    private func row(_ part: RecoveryBreakdown.Part) -> some View {
+    private func row(_ part: RecoveryBreakdown.Part, scale: Double) -> some View {
         let good = part.points >= 0
         let detail = compact || part.weight == nil ? value(part.component) : "\(value(part.component)) · Gewicht \(Int((part.weight! * 100).rounded())) %"
-        return HStack(spacing: 10) {
+        return GridRow(alignment: .center) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(Narrative.componentName(part.component)).font(.subheadline.weight(.semibold))
-                if !compact { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
+                if !compact { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
-            .frame(width: compact ? 70 : 92, alignment: .leading)
-            if compact { Text(detail).font(.caption).foregroundStyle(.secondary).frame(width: 56, alignment: .leading) }
+            .lineLimit(1)
+            .fixedSize()
+            if compact { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
             GeometryReader { proxy in
                 let half = proxy.size.width / 2
-                let width = half * min(1, abs(Double(part.points)) / 20)
+                let width = half * min(1, abs(Double(part.points)) / scale)
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.fill)
                     Capsule().fill(good ? Color.help : Color.harm)
@@ -453,11 +463,13 @@ struct RecoveryBreakdownCard: View {
                 .frame(height: 10)
                 .frame(maxHeight: .infinity)
             }
+            .frame(minWidth: 60, maxWidth: .infinity)
             .frame(height: 18)
             Text(part.points == 0 ? "0" : (good ? "+\(part.points)" : "−\(-part.points)"))
                 .font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit()
                 .foregroundStyle(good ? Color.helpText : Color.harmText)
-                .frame(width: 54, alignment: .trailing)
+                .fixedSize()
+                .gridColumnAlignment(.trailing)
         }
         .accessibilityElement(children: .combine)
     }

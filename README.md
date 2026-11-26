@@ -231,7 +231,8 @@ start in (in their own time zone if known).
 the ring shows "Kalibrierung".
 
 **Sleep need and debt** (`Sleep.swift`, constants in `SleepConfig`, not persisted). Need of a night =
-`sleepNeedHours` + 0.85 min per strain point of the day before + ⅕ of the debt before the night. Debt = running sum
+`sleepNeedHours` + 0.85 min per strain point of the day before + ⅕ of the debt before the night, at most 45 min
+(a big debt is paid back over several nights, not with an 11-hour night). Debt = running sum
 over the last 14 nights of (base + strain part − slept), floored at 0 after every night; nights without data add
 nothing. The payback is left out of the deficits on purpose, so sleeping the full need actually reduces the debt.
 "Nach Plan in N Nächten halbiert" simulates nights that get their full need. Sleep performance (Schlaf ring) is
@@ -252,7 +253,9 @@ minutes since noon of the day before the wake-up (medians work across midnight).
 
 **Bedtime.** Learned wake time (median of the last 14 nights of the same kind, workday or weekend by wake-up day,
 within 90 days; all nights when fewer than 3) − tonight's need (strain of today so far, debt after last night) −
-typical latency (median time in bed − asleep of the last 14 nights, 12 min without data).
+typical latency (median time in bed − asleep of the last 14 nights, 12 min without data). The result stays within
+30 min of the usual bedtime (median sleep start of the same nights − latency): regular times matter more than
+paying back debt in one night. When that cuts the need short, the card says so and shows the ideal time.
 
 **Tiefpunkt-Timing.** Lowest centred 10-minute rolling mean of the deduplicated heart-rate minutes inside the sleep
 window; "spät" when it lies in the second half of the night. Cached per night with the daily loads

@@ -7,6 +7,12 @@ public struct SleepConfig: Sendable, Hashable {
     public var strainMinutesPerPoint = 0.85
     /// Share of the debt before a night that the need of that night pays back.
     public var debtPaybackFraction = 0.2
+    /// At most this much payback per night: a big debt is paid back over several nights, not in one
+    /// 11-hour night.
+    public var maximumPaybackHours = 0.75
+    /// The bedtime stays within this many minutes of the usual one; a regular rhythm matters more than
+    /// paying back debt in one go.
+    public var bedtimeShiftLimitMinutes = 30.0
     /// Nights the debt is summed over.
     public var debtNights = 14
     /// Nights the usual sleep start and wake time (medians) come from.
@@ -90,7 +96,7 @@ public struct SleepNeedCalculator: Sendable {
         let strain = strainHours(for: night)
         let debt = debt(after: night.adding(days: -1))
         return SleepNeed(night: night, baseHours: baseHours, strainHours: strain.hours,
-                         paybackHours: debt * config.debtPaybackFraction, debtBeforeHours: debt, previousDayStrain: strain.strain)
+                         paybackHours: payback(forDebt: debt), debtBeforeHours: debt, previousDayStrain: strain.strain)
     }
 
     /// The `debtNights` nights ending with `night`, oldest first, with the running debt.
@@ -102,6 +108,11 @@ public struct SleepNeedCalculator: Sendable {
             if let deficit { run = max(0, run + deficit) }
             return SleepDebtNight(night: day, sleptHours: slept[day], deficitHours: deficit, debtHours: run)
         }
+    }
+
+    /// ⅕ of the debt, at most `maximumPaybackHours`.
+    public func payback(forDebt debt: Double) -> Double {
+        min(config.maximumPaybackHours, max(0, debt) * config.debtPaybackFraction)
     }
 
     /// Nights until the debt after `night` is halved when every following night gets its full need
@@ -125,7 +136,7 @@ public struct SleepNeedCalculator: Sendable {
         for step in 1...config.debtNights {
             let day = night.adding(days: step)
             // Sleeping the full need means sleeping `payback` more than required.
-            deficits[day] = -current * config.debtPaybackFraction
+            deficits[day] = -payback(forDebt: current)
             current = simulatedDebt(after: day)
             if current <= start / 2 { return step }
         }
@@ -216,7 +227,12 @@ public struct SleepRegularityCalculator: Sendable {
 public struct BedtimePlan: Hashable, Sendable {
     /// The night being planned (keyed by its wake-up day).
     public var night: LocalDate
+    /// What to recommend: the ideal bedtime, kept within `bedtimeShiftLimitMinutes` of the usual one.
     public var bedtime: Date
+    /// Learned wake time − need − latency, without the limit.
+    public var idealBedtime: Date
+    /// Usual sleep start of the learned nights − latency; nil when they don't say.
+    public var usualBedtime: Date?
     public var wake: Date
     public var need: SleepNeed
     public var latencyMinutes: Double
@@ -224,9 +240,15 @@ public struct BedtimePlan: Hashable, Sendable {
     public var isWeekend: Bool
     /// Nights the wake time was learned from.
     public var learnedNights: Int
+
+    /// The full need would mean going to bed earlier than the limit allows.
+    public var isLimited: Bool { bedtime > idealBedtime.addingTimeInterval(60) }
+    /// Sleep the recommended bedtime leaves until the wake time.
+    public var plannedSleepHours: Double { wake.timeIntervalSince(bedtime) / 3600 - latencyMinutes / 60 }
 }
 
-/// Bedtime = learned wake time − need − typical time awake in bed.
+/// Bedtime = learned wake time − need − typical time awake in bed, but never more than
+/// `bedtimeShiftLimitMinutes` away from the usual bedtime: regular times matter more than one long night.
 public struct BedtimeAdvisor: Sendable {
     public var config: SleepConfig
     public var timeZone: TimeZone
@@ -259,9 +281,16 @@ public struct BedtimeAdvisor: Sendable {
         }
         let latency = median(latencies) ?? config.defaultLatencyMinutes
         let wakeDate = night.startDate(in: timeZone).addingTimeInterval(wake * 60)
-        let bedtime = wakeDate.addingTimeInterval(-(need.totalHours * 3600 + latency * 60))
-        return BedtimePlan(night: night, bedtime: bedtime, wake: wakeDate, need: need, latencyMinutes: latency,
-                           isWeekend: weekend, learnedNights: learned.count)
+        let ideal = wakeDate.addingTimeInterval(-(need.totalHours * 3600 + latency * 60))
+        let usualStart = median(learned.map { SleepClock.minutes($0.recovery.sleepStart, night: $0.night, timeZone: timeZone) })
+        let usual = usualStart.map { SleepClock.date(minutes: $0 - latency, night: night, timeZone: timeZone) }
+        var bedtime = ideal
+        if let usual {
+            let limit = config.bedtimeShiftLimitMinutes * 60
+            bedtime = min(max(ideal, usual.addingTimeInterval(-limit)), usual.addingTimeInterval(limit))
+        }
+        return BedtimePlan(night: night, bedtime: bedtime, idealBedtime: ideal, usualBedtime: usual, wake: wakeDate, need: need,
+                           latencyMinutes: latency, isWeekend: weekend, learnedNights: learned.count)
     }
 }
 

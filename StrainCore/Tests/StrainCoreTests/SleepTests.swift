@@ -82,6 +82,31 @@ struct SleepTests {
         #expect(calculator.debt(after: day) == 0)
     }
 
+    @Test func paybackIsCappedSoABigDebtTakesSeveralNights() {
+        // About an hour short every night for 14 nights: ~14 h debt. Paying back a fifth would mean 11 h in bed.
+        let nights = resolved((-13 ... 0).map { slept($0, 420) })
+        let calculator = SleepNeedCalculator(baseHours: 8, nights: nights, strains: [:])
+
+        let need = calculator.need(for: d(1))
+
+        #expect(abs(need.debtBeforeHours - 14) < 1e-9)
+        #expect(need.paybackHours == 0.75)
+        #expect(need.totalHours == 8.75)
+    }
+
+    @Test func bedtimeStaysNearTheUsualTimeWithABigDebt() throws {
+        // The case from the phone: usually asleep 23:30, up 06:11, 14 h debt. The full need would mean 18:23.
+        let history = (-14 ... 0).map { night($0, start: 690, end: 1091) }
+        let nights = resolved(history)
+        let engine = MetricsEngine(settings: MetricsSettings(), timeZone: utc)
+        let needs = engine.sleepNeeds(nights: nights, strains: [day: 16.7])
+        let plan = try #require(BedtimeAdvisor(timeZone: utc).plan(for: d(1), need: needs.need(for: d(1)), nights: nights))
+
+        #expect(plan.need.totalHours < 9.1)
+        #expect(plan.isLimited)
+        #expect(SleepClock.minutes(plan.bedtime, night: d(1), timeZone: utc) == 690 - 12 - 30)
+    }
+
     @Test func fullNeedIncludingPaybackHalvesTheDebtInFourNights() {
         // 2 h debt; each night with the full need pays back a fifth: 0.8³ > ½ ≥ 0.8⁴.
         let calculator = SleepNeedCalculator(baseHours: 8, nights: resolved([slept(0, 360)]), strains: [:])
@@ -181,13 +206,21 @@ struct SleepTests {
         #expect(!plan.isWeekend)
         #expect(plan.wake == d(1).startDate(in: utc).addingTimeInterval((6 * 60 + 50) * 60))
         #expect(plan.latencyMinutes == 20)
-        #expect(plan.bedtime == plan.wake.addingTimeInterval(-(need.totalHours * 3600 + 20 * 60)))
+        #expect(plan.idealBedtime == plan.wake.addingTimeInterval(-(need.totalHours * 3600 + 20 * 60)))
         #expect(plan.learnedNights == 14)
+        // Ideal 22:19, but usually in bed at 23:10: at most 30 min earlier.
+        #expect(plan.usualBedtime == d(0).startDate(in: utc).addingTimeInterval((23 * 60 + 10) * 60))
+        #expect(plan.bedtime == plan.usualBedtime!.addingTimeInterval(-30 * 60))
+        #expect(plan.isLimited)
+        #expect(abs(plan.plannedSleepHours - (8 + 10.0 / 60 - 20.0 / 60)) < 1e-9)
 
         // Saturday morning: weekend wake time.
         let saturday = try #require(advisor.plan(for: d(2), need: need, nights: resolved(history)))
         #expect(saturday.isWeekend)
         #expect(saturday.wake == d(2).startDate(in: utc).addingTimeInterval((8 * 60 + 30) * 60))
+        // Ideal 23:59 is more than 30 min after the usual 23:10: also kept close.
+        #expect(saturday.bedtime == saturday.usualBedtime!.addingTimeInterval(30 * 60))
+        #expect(!saturday.isLimited)
     }
 
     @Test func latencyDefaultsToTwelveMinutesWithoutTimeInBed() throws {
@@ -195,7 +228,7 @@ struct SleepTests {
         let need = SleepNeed(night: d(1), baseHours: 8, strainHours: 0, paybackHours: 0, debtBeforeHours: 0, previousDayStrain: nil)
         let plan = try #require(BedtimeAdvisor(timeZone: utc).plan(for: d(1), need: need, nights: nights))
         #expect(plan.latencyMinutes == 12)
-        #expect(plan.bedtime == plan.wake.addingTimeInterval(-(8 * 3600 + 12 * 60)))
+        #expect(plan.idealBedtime == plan.wake.addingTimeInterval(-(8 * 3600 + 12 * 60)))
     }
 
     // MARK: Lowest heart rate

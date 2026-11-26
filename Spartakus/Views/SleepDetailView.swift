@@ -127,7 +127,10 @@ struct SleepDetailView: View {
                 needRow(.sleep, "Basis", "aus Einstellungen", Format.hm(need.baseHours))
                 needRow(.strain, "Strain", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "kein Strain bekannt",
                         Format.signedHM(need.strainHours))
-                needRow(.harm, "Schuld", "⅕ der Schuld davor (\(Format.hm(need.debtBeforeHours)))", Format.signedHM(need.paybackHours))
+                needRow(.harm, "Schuld", need.paybackHours < need.debtBeforeHours * 0.2 - 1e-6
+                            ? "höchstens \(Format.hm(need.paybackHours)) pro Nacht (Schuld \(Format.hm(need.debtBeforeHours)))"
+                            : "⅕ der Schuld davor (\(Format.hm(need.debtBeforeHours)))",
+                        Format.signedHM(need.paybackHours))
             }
         }
     }
@@ -502,13 +505,13 @@ struct SleepExplanationView: View {
         NavigationStack {
             List {
                 Section("Bedarf") {
-                    Text("Basis aus den Einstellungen, plus 0,85 min je Strain-Punkt des Vortags, plus ein Fünftel der Schlafschuld vor der Nacht.")
+                    Text("Basis aus den Einstellungen, plus 0,85 min je Strain-Punkt des Vortags, plus ein Fünftel der Schlafschuld vor der Nacht, höchstens 45 min.")
                 }
                 Section("Schlafschuld") {
                     Text("Laufende Summe über 14 Nächte aus Bedarf (ohne Rückzahlung) minus Schlaf, nie unter null. Länger schlafen baut sie ab.")
                 }
                 Section("Bettzeit") {
-                    Text("Gelernte Weckzeit (Median der letzten 14 Nächte, getrennt nach Werktag und Wochenende) minus Bedarf minus die übliche Zeit wach im Bett.")
+                    Text("Gelernte Weckzeit (Median der letzten 14 Nächte, getrennt nach Werktag und Wochenende) minus Bedarf minus die übliche Zeit wach im Bett. Höchstens 30 min früher oder später als deine übliche Bettzeit: regelmäßige Zeiten sind wichtiger als eine lange Nacht.")
                 }
                 Section("Tiefpunkt") {
                     Text("Niedrigster Puls im gleitenden 10-Minuten-Mittel während des Schlafs. Liegt er in der zweiten Nachthälfte, gilt er als spät.")
