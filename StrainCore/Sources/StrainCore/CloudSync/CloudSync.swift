@@ -88,21 +88,42 @@ public struct PackageUploader: Sendable {
         self.batchSize = batchSize
     }
 
+    public struct Outcome: Sendable, Hashable {
+        public var uploaded: [LocalDate]
+        /// Changed days not looked at yet because `limit` was reached; pass them to the next call.
+        public var remainingChanged: Set<LocalDate>
+        public var isComplete: Bool
+    }
+
     @discardableResult
     public func upload(changedDays: Set<LocalDate>, force: Bool = false) async throws -> [LocalDate] {
-        guard let range = try await local.dataDays() else { return [] }
+        try await upload(changedDays: changedDays, force: force, limit: nil).uploaded
+    }
+
+    /// Newest days first; with `limit` at most that many packages per call, so a long first upload can be
+    /// spread over several calls (and background runs).
+    public func upload(changedDays: Set<LocalDate>, force: Bool = false, limit: Int?) async throws -> Outcome {
+        guard let range = try await local.dataDays() else { return Outcome(uploaded: [], remainingChanged: [], isComplete: true) }
         let known = try await local.uploadedHashes()
         let allDays = LocalDate.range(range.lowerBound, through: range.upperBound)
-        let candidates = force ? allDays : allDays.filter { changedDays.contains($0) || known[$0] == nil }
+        let candidates = (force ? allDays : allDays.filter { changedDays.contains($0) || known[$0] == nil }).reversed()
 
         var pending: [EncodedPackage] = []
+        var remaining = changedDays
+        var isComplete = true
         for day in candidates {
+            if let limit, pending.count >= limit {
+                isComplete = false
+                break
+            }
+            remaining.remove(day)
             let records = try await local.dayRecords(for: day, timeZone: timeZone)
             let package = DayPackage(day: day, timeZone: timeZone, workouts: records.workouts, nights: records.nights,
                                      activities: records.activities, heartRates: records.heartRates, vitals: records.vitals)
             let encoded = try DayPackageCodec.encode(package)
             if force || known[day] != encoded.hash { pending.append(encoded) }
         }
+        if isComplete { remaining = [] }
 
         var uploaded: [LocalDate] = []
         for start in stride(from: 0, to: pending.count, by: batchSize) {
@@ -111,7 +132,7 @@ public struct PackageUploader: Sendable {
             try await local.setUploadedHashes(Dictionary(uniqueKeysWithValues: chunk.map { ($0.day, $0.hash) }))
             uploaded += chunk.map(\.day)
         }
-        return uploaded
+        return Outcome(uploaded: uploaded, remainingChanged: remaining, isComplete: isComplete)
     }
 }
 

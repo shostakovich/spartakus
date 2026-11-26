@@ -198,9 +198,10 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Spartakus-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Spartakus;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Spartakus liest Herzfrequenz, HRV, Ruhepuls, Schlaf, Workouts und Aktivenergie, um Strain, Recovery und Trainingsbelastung zu berechnen.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Spartakus liest Herzfrequenz, HRV, Ruhepuls, Schlaf, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max, um Strain, Recovery, Trainingsbelastung und Trends zu berechnen.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Spartakus schreibt keine Daten in Apple Health.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;
@@ -235,9 +236,10 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Spartakus-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Spartakus;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Spartakus liest Herzfrequenz, HRV, Ruhepuls, Schlaf, Workouts und Aktivenergie, um Strain, Recovery und Trainingsbelastung zu berechnen.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Spartakus liest Herzfrequenz, HRV, Ruhepuls, Schlaf, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max, um Strain, Recovery, Trainingsbelastung und Trends zu berechnen.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Spartakus schreibt keine Daten in Apple Health.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphone*]" = YES;
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphone*]" = YES;

@@ -93,6 +93,24 @@ walking heart rate, heart rate recovery after 1 min and VO₂max, read from Heal
 HealthKit sources are classified by `HKSource.bundleIdentifier` and `productType`
 (`HealthKitSourceClassifier`); the bundle ID is stored on every record.
 
+**Sync stages.** A sync first imports the regular window, recomputes and refreshes the screen, then uploads
+the recently changed days (at most 30 packages). Only after that, `AppModel.runHistoryWork` backfills older
+nights chunk by chunk (`NightBackfill`, newest first; progress lives in each importer's anchor) and uploads the
+remaining packages in portions of 20, newest first. Days still to upload are kept in `UserDefaults`, so an
+interrupted run continues where it stopped. A new sync cancels the history work between two steps and restarts
+it afterwards.
+
+**In the background** (`Services/Background.swift`, `App/AppDelegate.swift`):
+
+- HealthKit background delivery (workouts immediately; sleep, HRV, resting HR, HR recovery hourly) wakes the
+  source device and runs the regular stage.
+- `BGAppRefreshTask` `de.rocu.spartakus.refresh` runs the regular stage now and then (Oura included).
+- `BGProcessingTask` `de.rocu.spartakus.history` (network + power, usually at night) runs the history work.
+- Receivers subscribe to the CloudKit zone (`CKRecordZoneSubscription`, silent push) and fetch new packages as
+  soon as the source uploads them, as long as the app is running (also in the background).
+- Identifiers and background modes are in `Config/Spartakus-Info.plist`; entitlements: `aps-environment` (iOS,
+  macOS) and HealthKit background delivery (iOS). The App ID needs Push Notifications.
+
 Sync is idempotent: records are upserted by `source:recordID`, HealthKit deletions remove records, and window
 syncs (Oura, HealthKit sleep / HRV / energy) delete whatever the source no longer delivers inside the window.
 Running the same sync twice gives the same store. Garmin plugs in by implementing `GarminConnectClient` and
@@ -238,7 +256,8 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 
 ## Known limitations
 
-- No background sync yet; data syncs on launch, pull-to-refresh and the sync button.
+- Background work depends on iOS: it decides when background tasks run, nothing runs after the app was
+  swiped away, and HealthKit data can't be read while the iPhone is locked.
 - Data is not shared between devices (no CloudKit); the Mac only sees Oura data.
 - Heart rate and workouts are imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
   resting HR, HRV, temperature) are backfilled once for 10 years from Oura and HealthKit (`NightBackfill`,

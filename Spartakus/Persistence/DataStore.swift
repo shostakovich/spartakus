@@ -319,6 +319,12 @@ extension DataStore: PackageSourceData {
                           uniquingKeysWith: { _, last in last })
     }
 
+    /// Full resync: every day counts as never uploaded and goes up again, in portions.
+    func resetUploadedHashes() throws {
+        try modelContext.delete(model: UploadedPackageRecord.self)
+        try modelContext.save()
+    }
+
     func setUploadedHashes(_ hashes: [LocalDate: String]) async throws {
         for (day, hash) in hashes {
             let key = day.description

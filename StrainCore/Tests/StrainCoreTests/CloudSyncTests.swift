@@ -169,6 +169,48 @@ struct PackageUploaderTests {
         #expect(local.hashes.current.count == 25)
     }
 
+    @Test func limitSpreadsTheUploadNewestFirst() async throws {
+        let local = source(days: 25)
+        let remote = MockPackageStore()
+        let uploader = PackageUploader(local: local, remote: remote, timeZone: Fixtures.utc, batchSize: 10)
+
+        let firstPart = try await uploader.upload(changedDays: [], limit: 10)
+        #expect(!firstPart.isComplete)
+        #expect(firstPart.uploaded.first == first.adding(days: 24))
+        #expect(firstPart.uploaded.count == 10)
+
+        var outcome = firstPart
+        var calls = 1
+        while !outcome.isComplete {
+            outcome = try await uploader.upload(changedDays: outcome.remainingChanged, limit: 10)
+            calls += 1
+        }
+        #expect(calls == 3)
+        #expect(local.hashes.current.count == 25)
+    }
+
+    @Test func changedDaysNotReachedAreHandedBack() async throws {
+        let local = source(days: 30)
+        let remote = MockPackageStore()
+        let uploader = PackageUploader(local: local, remote: remote, timeZone: Fixtures.utc)
+        _ = try await uploader.upload(changedDays: [])
+        let old = first.adding(days: 2)
+        let recent = first.adding(days: 29)
+        for day in [old, recent] {
+            local.records[day] = DayRecords(heartRates: [
+                HeartRateSample(ref: SourceRef(source: .appleWatch, recordID: "changed\(day)"), timestamp: day.startDate(in: Fixtures.utc).addingTimeInterval(7200), bpm: 90),
+            ])
+        }
+
+        let outcome = try await uploader.upload(changedDays: [old, recent], limit: 1)
+        #expect(outcome.uploaded == [recent])
+        #expect(outcome.remainingChanged == [old])
+        #expect(!outcome.isComplete)
+        let next = try await uploader.upload(changedDays: outcome.remainingChanged, limit: 1)
+        #expect(next.uploaded == [old])
+        #expect(next.isComplete)
+    }
+
     @Test func unchangedDaysAreSkippedAndChangedOnesUploaded() async throws {
         let local = source(days: 5)
         let remote = MockPackageStore()

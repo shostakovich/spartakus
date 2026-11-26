@@ -4,7 +4,7 @@ import StrainCore
 
 /// Workouts and heart rate use anchored queries (incremental, with deletions). Sleep, HRV, resting HR and
 /// active energy are derived per night/day, so they are re-read for a trailing window and replaced.
-final class HealthKitImporter: SourceImporter, @unchecked Sendable {
+final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
     let id = "healthkit"
 
     private let store: HKHealthStore
@@ -96,17 +96,57 @@ final class HealthKitImporter: SourceImporter, @unchecked Sendable {
             ReplaceScope(sources: healthKitSources, kind: .activity, interval: window),
         ]
 
-        // Older nights once, in half-year chunks (the sleep-window heart-rate query grows with every night).
-        let today = LocalDate(now, in: timeZone)
-        if let backfill = NightBackfill.pending(tokens: tokens, today: today, historyDays: nightHistoryDays, regularHistoryDays: initialHistoryDays) {
-            for chunk in backfill.chunks(days: 180) {
-                let interval = DateInterval(start: chunk.lowerBound.startDate(in: timeZone), end: chunk.upperBound.adding(days: 1).startDate(in: timeZone))
-                batch.nights += try await nights(in: interval)
-            }
-            batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .night, interval: backfill.interval(in: timeZone)))
-        }
-        NightBackfill.markDone(&tokens, today: today, historyDays: nightHistoryDays)
         return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: now))
+    }
+
+    /// Older nights in half-year chunks (the sleep-window heart-rate query grows with every night).
+    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult? {
+        guard let anchor, anchor.lastSync != nil else { return nil }
+        let today = LocalDate(.now, in: timeZone)
+        guard let range = NightBackfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
+                                                  regularHistoryDays: initialHistoryDays, chunkDays: 180) else { return nil }
+        let interval = NightBackfill.interval(range, in: timeZone)
+        var next = anchor
+        NightBackfill.markCovered(&next.tokens, from: range.lowerBound)
+        let healthKitSources = Set(DataSource.allCases.filter(\.isHealthKit))
+        return ImportResult(batch: ImportBatch(nights: try await nights(in: interval),
+                                               replacing: [ReplaceScope(sources: healthKitSources, kind: .night, interval: interval)]),
+                            anchor: next)
+    }
+
+    // MARK: Background delivery
+
+    private static var observedTypes: [(type: HKSampleType, frequency: HKUpdateFrequency)] {
+        [
+            (HKObjectType.workoutType(), .immediate),
+            (HKCategoryType(.sleepAnalysis), .hourly),
+            (HKQuantityType(.heartRateVariabilitySDNN), .hourly),
+            (HKQuantityType(.restingHeartRate), .hourly),
+            (HKQuantityType(.heartRateRecoveryOneMinute), .hourly),
+        ]
+    }
+
+    /// Wakes the app when Health gets new workouts, sleep or HRV, also in the background.
+    /// `onChange` must finish its sync before returning; HealthKit waits for it.
+    func observeChanges(_ onChange: @escaping @Sendable () async -> Void) async {
+        for (type, frequency) in Self.observedTypes {
+            let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
+                guard error == nil else { completion(); return }
+                let done = UncheckedCompletion(completion)
+                Task {
+                    await onChange()
+                    done.call()
+                }
+            }
+            store.execute(query)
+            try? await store.enableBackgroundDelivery(for: type, frequency: frequency)
+        }
+    }
+
+    /// HealthKit's completion handler isn't Sendable; it is called exactly once, after the sync.
+    private struct UncheckedCompletion: @unchecked Sendable {
+        let call: () -> Void
+        init(_ call: @escaping () -> Void) { self.call = call }
     }
 
     // MARK: Anchored queries

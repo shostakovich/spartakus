@@ -263,46 +263,103 @@ struct NightBackfillTests {
     let now = Fixtures.date("2026-11-25T12:00:00Z")
     let today = LocalDate(year: 2026, month: 11, day: 25)
 
-    @Test func pendingUntilMarkedThenNeverAgain() {
-        let pending = NightBackfill.pending(tokens: [:], today: today, historyDays: 1000, regularHistoryDays: 120)
-        #expect(pending == NightBackfill(from: today.adding(days: -1000), through: today.adding(days: -121)))
-
+    @Test func chunksGoBackwardsUntilTheTarget() {
         var tokens: [String: Data] = [:]
-        NightBackfill.markDone(&tokens, today: today, historyDays: 1000)
-        #expect(NightBackfill.pending(tokens: tokens, today: today, historyDays: 1000, regularHistoryDays: 120) == nil)
-        #expect(NightBackfill.pending(tokens: tokens, today: today.adding(days: 30), historyDays: 1000, regularHistoryDays: 120) == nil)
-        // A longer history later fetches again.
-        #expect(NightBackfill.pending(tokens: tokens, today: today, historyDays: 2000, regularHistoryDays: 120) != nil)
-        #expect(NightBackfill.pending(tokens: [:], today: today, historyDays: 120, regularHistoryDays: 120) == nil)
+        var chunks: [ClosedRange<LocalDate>] = []
+        while let chunk = NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) {
+            chunks.append(chunk)
+            NightBackfill.markCovered(&tokens, from: chunk.lowerBound)
+        }
+        #expect(chunks.first?.upperBound == today.adding(days: -121))
+        #expect(chunks.last?.lowerBound == today.adding(days: -1000))
+        #expect(chunks.count == 3)
+        for (newer, older) in zip(chunks, chunks.dropFirst()) {
+            #expect(older.upperBound.adding(days: 1) == newer.lowerBound)
+        }
+        // Done stays done the next days; a longer history continues further back.
+        #expect(NightBackfill.nextChunk(tokens: tokens, today: today.adding(days: 30), historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) == nil)
+        #expect(NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 1200, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+                == today.adding(days: -1001))
+        #expect(NightBackfill.nextChunk(tokens: [:], today: today, historyDays: 120, regularHistoryDays: 120, chunkDays: 365) == nil)
     }
 
-    @Test func chunksCoverTheRangeWithoutGaps() {
-        let backfill = NightBackfill(from: LocalDate(year: 2020, month: 1, day: 1), through: LocalDate(year: 2021, month: 6, day: 30))
-        let chunks = backfill.chunks(days: 365)
-        #expect(chunks.count == 2)
-        #expect(chunks[0].lowerBound == backfill.from)
-        #expect(chunks[0].upperBound.adding(days: 1) == chunks[1].lowerBound)
-        #expect(chunks[1].upperBound == backfill.through)
+    func sleep(_ id: String, _ day: String) -> OuraSleep {
+        let date = LocalDate(isoString: day)!
+        return OuraSleep(id: id, day: day, bedtimeStart: "\(date.adding(days: -1))T23:00:00+00:00", bedtimeEnd: "\(day)T07:00:00+00:00",
+                         type: "long_sleep", totalSleepDuration: 27_000, lowestHeartRate: 52)
     }
 
-    @Test func ouraFetchesOlderNightsOnceAndReplacesThatRange() async throws {
+    @Test func regularSyncLeavesOldNightsToTheBackfill() async throws {
         let client = MockOuraFetching()
-        client.sleeps = [OuraSleep(id: "old", day: "2024-03-10", bedtimeStart: "2024-03-09T23:00:00+00:00",
-                                   bedtimeEnd: "2024-03-10T07:00:00+00:00", type: "long_sleep", totalSleepDuration: 27_000, lowestHeartRate: 52)]
+        client.sleeps = [sleep("old", "2024-03-10"), sleep("new", "2026-11-24")]
         let importer = OuraImporter(client: client, timeZone: Fixtures.utc, initialHistoryDays: 10, nightHistoryDays: 1000, now: { [now] in now })
 
-        let first = try await importer.importChanges(since: SyncAnchor(lastSync: Fixtures.date("2026-11-24T06:00:00Z")))
-        #expect(first.batch.nights.map(\.ref.recordID) == ["old"])
-        let backfillScope = try #require(first.batch.replacing.first { $0.kind == .night && $0.interval.start == today.adding(days: -1000).startDate(in: Fixtures.utc) })
-        #expect(backfillScope.interval.end == today.adding(days: -10).startDate(in: Fixtures.utc))
-        // 990 days in yearly chunks, plus the regular window.
-        #expect(client.calls.current.filter { $0.hasPrefix("sleep") }.count == 4)
-        #expect(client.calls.current.filter { $0.hasPrefix("readiness") }.count == 4)
-        #expect(first.batch.heartRates.isEmpty)
+        let regular = try await importer.importChanges(since: SyncAnchor(tokens: ["keep": Data([1])], lastSync: Fixtures.date("2026-11-24T06:00:00Z")))
+        #expect(regular.batch.nights.map(\.ref.recordID) == ["new"])
+        #expect(regular.anchor.tokens["keep"] == Data([1]))
+        #expect(try await importer.backfillChunk(since: nil) == nil)
 
-        let calls = client.calls.current.count
-        let second = try await importer.importChanges(since: first.anchor)
-        #expect(second.batch.nights.isEmpty)
-        #expect(client.calls.current.dropFirst(calls).filter { $0.hasPrefix("sleep") }.count == 1)
+        var anchor = regular.anchor
+        var nights: [String] = []
+        var steps = 0
+        while let chunk = try await importer.backfillChunk(since: anchor) {
+            nights += chunk.batch.nights.map(\.ref.recordID)
+            #expect(chunk.batch.replacing.allSatisfy { $0.kind == .night && $0.sources == [.ouraAPI] })
+            #expect(chunk.anchor.lastSync == anchor.lastSync)
+            anchor = chunk.anchor
+            steps += 1
+        }
+        #expect(nights == ["old"])
+        #expect(steps == 3)
+        #expect(client.calls.current.filter { $0.hasPrefix("heartrate") }.count == 1)
+    }
+}
+
+final class MockBackfillImporter: NightBackfilling, @unchecked Sendable {
+    let id: String
+    let chunks: Locked<[ImportResult]>
+    let error: (any Error)?
+
+    init(id: String, chunks: [ImportResult], error: (any Error)? = nil) {
+        self.id = id
+        self.chunks = Locked(chunks)
+        self.error = error
+    }
+
+    func importChanges(since anchor: SyncAnchor?) async throws -> ImportResult {
+        ImportResult(batch: ImportBatch(), anchor: SyncAnchor(lastSync: .now))
+    }
+
+    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult? {
+        if let error { throw error }
+        return chunks.withValue { $0.isEmpty ? nil : $0.removeFirst() }
+    }
+}
+
+@Suite("Backfill steps")
+struct BackfillStepTests {
+    @Test func oneChunkPerStepAcrossImportersThenDone() async {
+        let store = MockStore()
+        let night = Fixtures.night(.ouraAPI, "2024-01-01")
+        func chunk(_ from: String) -> ImportResult {
+            var tokens: [String: Data] = [:]
+            NightBackfill.markCovered(&tokens, from: LocalDate(isoString: from)!)
+            return ImportResult(batch: ImportBatch(nights: [night]), anchor: SyncAnchor(tokens: tokens))
+        }
+        let failing = MockBackfillImporter(id: "broken", chunks: [], error: SomeError())
+        let a = MockBackfillImporter(id: "a", chunks: [chunk("2025-01-01"), chunk("2024-01-01")])
+        let b = MockBackfillImporter(id: "b", chunks: [chunk("2023-06-01")])
+        let coordinator = SyncCoordinator(importers: [failing, a, b], store: store, timeZone: Fixtures.utc)
+
+        var reached: [LocalDate?] = []
+        while true {
+            let step = await coordinator.backfillStep()
+            #expect(step.failures.keys.contains("broken"))
+            guard step.progressed else { break }
+            #expect(step.affectedDays.contains(LocalDate(year: 2024, month: 1, day: 1)))
+            reached.append(step.reachedBack)
+        }
+        #expect(reached == ["2025-01-01", "2024-01-01", "2023-06-01"].map(LocalDate.init(isoString:)))
+        #expect(store.applied.current.map(\.0) == ["a", "a", "b"])
     }
 }

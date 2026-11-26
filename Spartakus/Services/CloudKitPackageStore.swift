@@ -70,6 +70,20 @@ actor CloudKitPackageStore: PackageStore {
         try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: data)
     }
 
+    /// Silent push to this device whenever another device saves a package, so receivers (Mac, iPad)
+    /// fetch in the background. Saved once per device; saving it again is harmless.
+    func subscribeToChanges() async throws {
+        let id = "day-packages"
+        guard !UserDefaults.standard.bool(forKey: "cloudSubscription.\(id)") else { return }
+        try await ensureZone()
+        let subscription = CKRecordZoneSubscription(zoneID: zoneID, subscriptionID: id)
+        let info = CKSubscription.NotificationInfo()
+        info.shouldSendContentAvailable = true
+        subscription.notificationInfo = info
+        _ = try await database.modifySubscriptions(saving: [subscription], deleting: [])
+        UserDefaults.standard.set(true, forKey: "cloudSubscription.\(id)")
+    }
+
     private func ensureZone() async throws {
         guard !zoneReady else { return }
         _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zoneID)], deleting: [])

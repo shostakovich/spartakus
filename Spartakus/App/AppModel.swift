@@ -48,35 +48,120 @@ final class AppModel {
     }
 
     func start() async {
-        cloudSettings.start { [weak self] in
-            Task { await self?.pullCloudSettings() }
-        }
-        await pullCloudSettings()
-        await refreshOuraStatus()
-        healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
+        await prepare()
         await refresh()
         // Stores from before medication phases have no workout peaks yet; one full pass fills them in.
         if (try? await store.hasWorkoutPeaks()) == false { await recomputeAll() }
         await sync()
     }
 
+    private var preparation: Task<Void, Never>?
+
+    /// Everything a sync needs, also when iOS launches the app in the background (called from the app's init).
+    /// Runs once; later callers wait for it.
+    func prepare() async {
+        if preparation == nil {
+            preparation = Task { await self.prepareOnce() }
+        }
+        await preparation?.value
+    }
+
+    private func prepareOnce() async {
+        cloudSettings.start { [weak self] in
+            Task { await self?.pullCloudSettings() }
+        }
+        await pullCloudSettings()
+        await refreshOuraStatus()
+        healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
+        if settings.deviceRole == .source, let healthKit {
+            await healthKit.observeChanges { [weak self] in await self?.backgroundSync(reason: "health") }
+        }
+        if settings.deviceRole == .receiver {
+            do { try await cloudStore.subscribeToChanges() } catch { syncFailures["push"] = String(describing: error) }
+        }
+    }
+
     // MARK: Sync
 
+    /// Older nights and the rest of the iCloud upload, after the regular sync.
+    enum HistoryState: Equatable {
+        case pending
+        case loadingNights(reachedBack: LocalDate?)
+        case uploading
+        case complete
+    }
+
+    private(set) var history: HistoryState = .pending
+    private var historyTask: Task<Bool, Never>?
+
+    private var isSource: Bool { settings.deviceRole == .source }
+
+    private func importers() -> [any SourceImporter] {
+        guard isSource else { return [CloudImporter(remote: cloudStore)] }
+        var importers: [any SourceImporter] = []
+        if let healthKit { importers.append(healthKit) }
+        if isOuraConnected, let ouraAuth {
+            importers.append(OuraImporter(client: OuraAPIClient(http: URLSession.shared, tokens: ouraAuth)))
+        }
+        return importers
+    }
+
+    /// Stage 1 (what Heute needs) right away, then stage 2 (history) continues while the app is open.
     func sync(full: Bool = false) async {
         guard !isSyncing else { return }
+        await stopHistoryWork()
         isSyncing = true
-        defer { isSyncing = false }
+        await BackgroundTime.extend("sync") { await self.syncRecent(full: full) }
+        await syncAgainIfRequested()
+        isSyncing = false
+        startHistoryWork()
+    }
 
-        let isSource = settings.deviceRole == .source
-        var importers: [any SourceImporter] = []
-        if isSource {
-            if let healthKit { importers.append(healthKit) }
-            if isOuraConnected, let ouraAuth {
-                importers.append(OuraImporter(client: OuraAPIClient(http: URLSession.shared, tokens: ouraAuth)))
-            }
-        } else {
-            importers.append(CloudImporter(remote: cloudStore))
+    /// A push that arrived during a sync: one more regular pass afterwards.
+    private var syncRequested = false
+
+    private func syncAgainIfRequested() async {
+        while syncRequested {
+            syncRequested = false
+            await syncRecent(full: false)
         }
+    }
+
+    /// Stage 1 only: from HealthKit background delivery, CloudKit push and background refresh.
+    /// Health wakes the app for every changed type at once, so those calls are throttled.
+    func backgroundSync(reason: String) async {
+        await prepare()
+        if reason == "health", let lastSync, Date.now.timeIntervalSince(lastSync) < 60 { return }
+        guard !isSyncing else {
+            // Health changes are picked up by the anchors on the next run anyway; a push may have no next trigger.
+            if reason == "push" { syncRequested = true }
+            return
+        }
+        isSyncing = true
+        await BackgroundTime.extend("sync.\(reason)") {
+            await self.syncRecent(full: false)
+            await self.syncAgainIfRequested()
+        }
+        isSyncing = false
+        startHistoryWork()
+        BackgroundScheduler.schedule(historyPending: history != .complete)
+    }
+
+    /// Stage 1 and 2 in a background processing task. Returns true when the history is complete.
+    func backgroundHistory() async -> Bool {
+        await prepare()
+        await stopHistoryWork()
+        if !isSyncing {
+            isSyncing = true
+            await syncRecent(full: false)
+            isSyncing = false
+        }
+        return await runHistoryWork()
+    }
+
+    /// Regular import, recompute, refresh; only then the upload of the recently changed days.
+    private func syncRecent(full: Bool) async {
+        let importers = importers()
         guard !importers.isEmpty else { return }
 
         let report = await SyncCoordinator(importers: importers, store: store).sync(fullResync: full)
@@ -91,12 +176,63 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
-        if isSource {
-            await uploadPackages(changedDays: report.affectedDays.union(report.vitalDays).union([today, today.adding(days: -1)]), force: full)
-        }
         await refreshOuraStatus()
         await refresh()
+        if full { history = .pending }
+        if isSource {
+            if full { try? await store.resetUploadedHashes() }
+            markForUpload(report.affectedDays.union(report.vitalDays).union([today, today.adding(days: -1)]))
+            if await uploadPending(limit: 30) != true, history == .complete { history = .pending }
+        }
         await refreshTrends()
+    }
+
+    private func startHistoryWork() {
+        guard historyTask == nil, isSource, history != .complete else { return }
+        historyTask = Task {
+            let complete = await runHistoryWork()
+            historyTask = nil
+            return complete
+        }
+    }
+
+    private func stopHistoryWork() async {
+        guard let task = historyTask else { return }
+        task.cancel()
+        _ = await task.value
+        historyTask = nil
+    }
+
+    /// Older nights chunk by chunk (each recomputed and visible in Trends right away), then the remaining
+    /// day packages in portions. Stops between steps when cancelled; the next run continues there.
+    private func runHistoryWork() async -> Bool {
+        guard isSource else { return true }
+        let coordinator = SyncCoordinator(importers: importers(), store: store)
+        history = .loadingNights(reachedBack: nil)
+        while !Task.isCancelled {
+            let step = await coordinator.backfillStep()
+            for (id, failure) in step.failures { syncFailures["\(id) (Historie)"] = failure }
+            guard step.progressed else { break }
+            history = .loadingNights(reachedBack: step.reachedBack)
+            // The nights also move the resting HR baseline of the 30 days after the chunk.
+            var days = step.affectedDays
+            if let newest = step.affectedDays.max() { days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31))) }
+            do { try await store.recomputeLoads(days: days, engine: engine) } catch { errorMessage = error.localizedDescription }
+            markForUpload(step.affectedDays)
+            await refreshTrends()
+        }
+        guard !Task.isCancelled else { history = .pending; return false }
+        await refresh()
+        history = .uploading
+        while !Task.isCancelled {
+            guard let complete = await uploadPending(limit: 20) else { break }
+            if complete {
+                history = .complete
+                return true
+            }
+        }
+        history = .pending
+        return false
     }
 
     func recomputeAll() async {
@@ -213,13 +349,29 @@ final class AppModel {
 
     // MARK: iCloud
 
-    private func uploadPackages(changedDays: Set<LocalDate>, force: Bool) async {
+    /// Days whose package still has to be (re)uploaded; kept across launches so nothing is lost when
+    /// the app stops in the middle of a long upload.
+    private var pendingUploadDays: Set<LocalDate> {
+        get { Set((UserDefaults.standard.stringArray(forKey: "pendingUploadDays") ?? []).compactMap(LocalDate.init(isoString:))) }
+        set { UserDefaults.standard.set(newValue.map(\.description).sorted(), forKey: "pendingUploadDays") }
+    }
+
+    private func markForUpload(_ days: Set<LocalDate>) {
+        pendingUploadDays = pendingUploadDays.union(days)
+    }
+
+    /// Uploads at most `limit` packages, newest first. Returns whether everything is uploaded, nil on failure.
+    private func uploadPending(limit: Int) async -> Bool? {
         do {
-            let uploaded = try await PackageUploader(local: store, remote: cloudStore).upload(changedDays: changedDays, force: force)
-            lastUpload = (.now, uploaded.count)
+            let outcome = try await PackageUploader(local: store, remote: cloudStore)
+                .upload(changedDays: pendingUploadDays, limit: limit)
+            pendingUploadDays = outcome.remainingChanged
+            if !outcome.uploaded.isEmpty { lastUpload = (.now, outcome.uploaded.count) }
             syncFailures["icloud"] = nil
+            return outcome.isComplete
         } catch {
             syncFailures["icloud"] = String(describing: error)
+            return nil
         }
     }
 

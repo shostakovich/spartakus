@@ -116,6 +116,27 @@ public actor SyncCoordinator {
         self.timeZone = timeZone
     }
 
+    /// Applies one backfill chunk of the first importer that still has one. Call repeatedly until
+    /// `progressed` is false; stopping in between loses nothing.
+    public func backfillStep() async -> BackfillStep {
+        var step = BackfillStep()
+        for importer in importers {
+            guard let backfilling = importer as? any NightBackfilling else { continue }
+            do {
+                let anchor = try await store.anchor(for: importer.id)
+                guard let result = try await backfilling.backfillChunk(since: anchor) else { continue }
+                let deletedDays = try await store.apply(result.batch, anchor: result.anchor, importerID: importer.id)
+                step.progressed = true
+                step.affectedDays = result.batch.affectedDays(in: timeZone).union(deletedDays)
+                step.reachedBack = NightBackfill.coveredFrom(result.anchor.tokens)
+                return step
+            } catch {
+                step.failures[importer.id] = String(describing: error)
+            }
+        }
+        return step
+    }
+
     public func sync(fullResync: Bool = false) async -> SyncReport {
         var report = SyncReport()
         for importer in importers {
@@ -155,37 +176,47 @@ public struct Deletion: Hashable, Sendable {
 }
 
 /// Nights reach back much further than heart rate: they are cheap (one per day) and carry resting HR and HRV
-/// for trends. An importer fetches the older ones once and records how far back it went in its anchor.
-public struct NightBackfill: Hashable, Sendable {
+/// for trends. Importers fetch the older ones after the regular sync, one chunk at a time and newest first,
+/// and record in their anchor how far back they got, so an interrupted backfill resumes where it stopped.
+/// A regular sync without anchor (first or full resync) starts with fresh tokens and so backfills again.
+public enum NightBackfill {
     static let tokenKey = "nightsBackfilledFrom"
 
-    /// First day to fetch.
-    public var from: LocalDate
-    /// Last day to fetch (the day before the regular history starts).
-    public var through: LocalDate
-
-    /// nil when the anchor already reaches back to `today − historyDays`.
-    public static func pending(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int) -> NightBackfill? {
+    /// The next range to fetch, or nil when the history reaches `today − historyDays`.
+    public static func nextChunk(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int,
+                                 chunkDays: Int) -> ClosedRange<LocalDate>? {
         let target = today.adding(days: -historyDays)
-        let through = today.adding(days: -regularHistoryDays - 1)
-        guard target <= through else { return nil }
-        if let done = tokens[tokenKey].flatMap({ LocalDate(isoString: String(decoding: $0, as: UTF8.self)) }), done <= target { return nil }
-        return NightBackfill(from: target, through: through)
+        let end = coveredFrom(tokens).map { $0.adding(days: -1) } ?? today.adding(days: -regularHistoryDays - 1)
+        guard end >= target else { return nil }
+        return max(target, end.adding(days: -(chunkDays - 1)))...end
     }
 
-    public static func markDone(_ tokens: inout [String: Data], today: LocalDate, historyDays: Int) {
-        tokens[tokenKey] = Data(today.adding(days: -historyDays).description.utf8)
+    public static func coveredFrom(_ tokens: [String: Data]) -> LocalDate? {
+        tokens[tokenKey].flatMap { LocalDate(isoString: String(decoding: $0, as: UTF8.self)) }
     }
 
-    public func interval(in timeZone: TimeZone) -> DateInterval {
-        DateInterval(start: from.startDate(in: timeZone), end: through.adding(days: 1).startDate(in: timeZone))
+    public static func markCovered(_ tokens: inout [String: Data], from day: LocalDate) {
+        tokens[tokenKey] = Data(day.description.utf8)
     }
 
-    /// Consecutive ranges of at most `days` days, oldest first.
-    public func chunks(days: Int) -> [ClosedRange<LocalDate>] {
-        stride(from: 0, through: from.days(until: through), by: days).map { offset in
-            let start = from.adding(days: offset)
-            return start...min(through, start.adding(days: days - 1))
-        }
+    public static func interval(_ range: ClosedRange<LocalDate>, in timeZone: TimeZone) -> DateInterval {
+        DateInterval(start: range.lowerBound.startDate(in: timeZone), end: range.upperBound.adding(days: 1).startDate(in: timeZone))
     }
+}
+
+/// An importer that can fetch older nights after its regular sync.
+public protocol NightBackfilling: SourceImporter {
+    /// One chunk of older nights with the anchor advanced past it, or nil when done or before the first sync.
+    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult?
+}
+
+public struct BackfillStep: Sendable, Hashable {
+    /// False when no importer had anything left (or all that did failed).
+    public var progressed = false
+    public var affectedDays: Set<LocalDate> = []
+    public var failures: [String: String] = [:]
+    /// Oldest day covered by the importer that just ran.
+    public var reachedBack: LocalDate?
+
+    public init() {}
 }

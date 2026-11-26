@@ -251,13 +251,31 @@ struct SyncSettingsView: View {
                 if let lastSync = model.lastSync {
                     LabeledContent("Letzte Synchronisierung", value: lastSync.formatted(date: .abbreviated, time: .shortened))
                 }
+                if model.settings.deviceRole == .source {
+                    LabeledContent("Historie", value: historyText)
+                }
                 ForEach(model.syncFailures.sorted { $0.key < $1.key }, id: \.key) { failure in
                     LabeledContent(failure.key, value: failure.value).foregroundStyle(.red)
+                }
+            } footer: {
+                if model.settings.deviceRole == .source {
+                    Text("Zuerst kommt, was Heute braucht. Ältere Nächte (bis 10 Jahre zurück) und der erste große iCloud-Upload folgen in Etappen, wenn die App offen ist oder nachts am Ladekabel im Hintergrund. Neue Workouts und Nächte meldet Apple Health auch bei geschlossener App.")
+                } else {
+                    Text("Neue Tage vom iPhone kommen per Push, solange die App läuft, auch im Hintergrund.")
                 }
             }
         }
         .formStyle(.grouped)
         .navigationTitle("Synchronisierung")
+    }
+
+    private var historyText: String {
+        switch model.history {
+        case .pending: "ausstehend"
+        case let .loadingNights(reachedBack): reachedBack.map { "lädt Nächte · bis \($0.date.formatted(.dateTime.month(.abbreviated).year()))" } ?? "lädt Nächte"
+        case .uploading: "lädt in iCloud hoch"
+        case .complete: "vollständig"
+        }
     }
 }
 

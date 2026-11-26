@@ -4,13 +4,25 @@ import SwiftUI
 
 @main
 struct SpartakusApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #else
+    @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
     private let container: ModelContainer
     @State private var model: AppModel
 
     init() {
         let container = Self.makeContainer()
         self.container = container
-        _model = State(initialValue: AppModel(container: container))
+        let model = AppModel(container: container)
+        _model = State(initialValue: model)
+        PushRouter.model = model
+        // Background launches (HealthKit delivery, background tasks) may never show a window, so the
+        // handlers are registered here and not in the view's task.
+        BackgroundScheduler.register(model: model)
+        Task { await model.prepare() }
     }
 
     var body: some Scene {
@@ -20,6 +32,9 @@ struct SpartakusApp: App {
                 .task { await model.start() }
         }
         .modelContainer(container)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { BackgroundScheduler.schedule(historyPending: model.history != .complete) }
+        }
     }
 
     /// Everything in the store can be re-imported (Health, Oura, iCloud), so a store that can't be opened is
