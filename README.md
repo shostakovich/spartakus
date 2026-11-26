@@ -77,7 +77,8 @@ decoding.
 ## Data model and sync
 
 Every source maps to three canonical models in `StrainCore`, each carrying `source` + `sourceRecordID`:
-`Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy).
+`Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy and `VitalSample` for
+walking heart rate, heart rate recovery after 1 min and VO₂max, read from HealthKit for the last 3 years).
 
 | Source | `DataSource` | How it syncs |
 |---|---|---|
@@ -180,7 +181,8 @@ full day pipeline (three copies of a ride produce the same strain as one).
 All formulas are in `StrainCore/Sources/StrainCore/Calculations`, all parameters in `MetricsSettings`.
 
 **Heart-rate bounds.** Max HR = 208 − 0.7 × age unless overridden. Resting HR = override, else the median
-nightly lowest HR of the last 30 nights.
+nightly lowest HR of the last 30 nights. With medication phases both come from the phase the day lies in
+(see below).
 
 **Strain (0–21).** Banister TRIMP per minute over the whole day:
 `TRIMP = Σ Δt[min] · HRr · a · e^(b · HRr)` with `HRr = (HR − rest) / (max − rest)`,
@@ -202,6 +204,27 @@ start in (in their own time zone if known).
 `recovery = 100 · Φ(1.5 · combined)`. Green ≥ 67, yellow 34–66, red < 34. With fewer than 14 baseline nights
 the ring shows "Kalibrierung".
 
+**Medication phases** (`Medication.swift`, settings *Ich → Medikation*). Beta blockers lower resting and
+max HR, so the formula max HR is too high and a change of medication shifts resting HR by several bpm. Phases
+(beta blocker, pause, other; start, optional end, max HR source, note) are part of `MetricsSettings` and sync with
+it. They cut the calendar into segments (`MedicationSchedule`; overlaps resolve to the later start, days between
+phases form their own segments without medication). Per segment:
+
+- Max HR: formula, manual, or from workouts = the 90th percentile (nearest rank) of the per-workout peak minute
+  values of the segment, once it has ≥ 8 workouts; until then the last phase of the same kind, else the formula.
+  Peaks are cached per day with the daily load; a changed estimate recomputes the whole segment.
+- Resting HR: phase override, else the 30-night median of nights of the same segment.
+- Recovery: the baseline only holds nights of the same segment, so after a change the ring shows
+  *Kalibrierung* until 14 nights are collected. Beta-blocker phases weigh HRV 0.6, sleep 0.3, resting HR 0.1.
+- Jump detection: resting HR more than 5 bpm from the median of the 30 nights before, 3 nights in a row, in the
+  same direction → banner asking whether the medication changed.
+
+Without a phase everything computes exactly as before (`MedicationTests` checks this against the old algorithm).
+All thresholds are assumptions and live in `MedicationConfig`; they are not persisted.
+
+**Trends.** Monthly medians of resting HR; medians per phase (resting HR, walking HR, HR recovery, HRV of the
+most common HRV metric) against the days without medication, or per calendar year without phases.
+
 **Training load.** Daily TRIMP (missing days = 0):
 Fitness CTL = 42-day EWMA, Fatigue ATL = 7-day EWMA (λ = 1/N), Form TSB = CTL − ATL.
 ACWR = 7-day / 28-day EWMA (λ = 2/(N+1)), shown after 21 days of history:
@@ -217,5 +240,8 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 
 - No background sync yet; data syncs on launch, pull-to-refresh and the sync button.
 - Data is not shared between devices (no CloudKit); the Mac only sees Oura data.
-- HealthKit history import is limited to 120 days (enough for the 60-day baseline and CTL).
+- HealthKit history import is limited to 120 days (enough for the 60-day baseline and CTL); vitals go back
+  3 years. Resting HR and HRV trends therefore only reach as far back as the stored nights.
+- Settings sync is last writer wins: a device on an older build that changes settings drops the medication
+  phases. Update all devices.
 - The app icon is empty.

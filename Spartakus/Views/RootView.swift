@@ -18,6 +18,9 @@ struct RootView: View {
             Tab("Belastung", systemImage: "chart.bar.xaxis") {
                 NavigationStack { TrainingLoadView() }
             }
+            Tab("Trends", systemImage: "chart.line.uptrend.xyaxis") {
+                NavigationStack { TrendsView() }
+            }
             Tab("Einstellungen", systemImage: "gearshape") {
                 NavigationStack { SettingsView() }
             }
@@ -34,5 +37,6 @@ struct RootView: View {
 extension View {
     func withWorkoutDestination() -> some View {
         navigationDestination(for: WorkoutRoute.self) { WorkoutDetailView(route: $0) }
+            .navigationDestination(for: RecoveryRoute.self) { _ in RecoveryDetailView() }
     }
 }

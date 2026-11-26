@@ -31,6 +31,8 @@ struct RingView: View {
     let value: String
     let title: String
     var caption: String?
+    /// Small tag under the title, e.g. "Betablocker".
+    var label: String?
 
     var body: some View {
         VStack(spacing: 8) {
@@ -49,6 +51,7 @@ struct RingView: View {
             }
             .frame(width: 96, height: 96)
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            if let label { PhaseLabel(text: label).padding(.top, -4) }
         }
         .frame(maxWidth: .infinity)
     }
@@ -204,4 +207,83 @@ enum Format {
     static func signed(_ value: Double, digits: Int = 1) -> String {
         value.formatted(.number.precision(.fractionLength(digits)).sign(strategy: .always()))
     }
+}
+
+// MARK: Medication
+
+extension Color {
+    /// Beta-blocker phases: bands, labels, banners.
+    static let medication = Color.orange
+}
+
+extension MedicationKind {
+    var label: String {
+        switch self {
+        case .betaBlocker: "Betablocker"
+        case .pause: "Pause"
+        case .other: "Andere"
+        }
+    }
+}
+
+extension MedicationPhase {
+    var title: String { note.flatMap { $0.isEmpty ? nil : "\(kind.label) · \($0)" } ?? kind.label }
+
+    /// "seit 1. Sep. 2026" or "1. Feb. – 31. Aug. 2026".
+    var rangeText: String {
+        guard let end else { return "seit \(Format.date(start))" }
+        return "\(Format.date(start, year: start.year != end.year)) – \(Format.date(end))"
+    }
+}
+
+extension MaxHeartRateEstimate {
+    /// Short origin label for lists: "Workouts", "Formel", …
+    var originLabel: String {
+        switch origin {
+        case .formula: "Formel"
+        case .manual: "selbst eingegeben"
+        case .workouts: "Workouts"
+        case .previousPhase: "aus der letzten Phase"
+        }
+    }
+}
+
+struct PhaseLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.medication.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
+            .foregroundStyle(Color.medication)
+    }
+}
+
+extension Format {
+    static func date(_ day: LocalDate, year: Bool = true) -> String {
+        let date = day.startDate(in: .current)
+        return year ? date.formatted(.dateTime.day().month(.abbreviated).year()) : date.formatted(.dateTime.day().month(.abbreviated))
+    }
+
+    static func shortDay(_ day: LocalDate) -> String {
+        day.startDate(in: .current).formatted(.dateTime.weekday(.abbreviated).day())
+    }
+
+    static func month(_ day: LocalDate) -> String {
+        day.startDate(in: .current).formatted(.dateTime.month(.abbreviated))
+    }
+
+    static func number(_ value: Double, digits: Int = 0) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)))
+    }
+
+    static func relative(_ date: Date) -> String {
+        date.formatted(.relative(presentation: .named))
+    }
+}
+
+extension LocalDate {
+    var date: Date { startDate(in: .current) }
 }
