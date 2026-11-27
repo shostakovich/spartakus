@@ -276,9 +276,14 @@ final class AppModel {
 
     /// All nights and vitals: only after a sync, a settings change or when Trends opens.
     func refreshTrends() async {
+        let engine = engine, today = today
         do {
-            let nights = engine.resolvedNights(try await store.allNights())
-            trends = TrendCalculator(schedule: engine.schedule).summary(nights: nights, vitals: try await store.allVitals(), today: today)
+            let raw = try await store.allNights()
+            let vitals = try await store.allVitals()
+            // Ten years of nights: resolved and summarised off the main thread.
+            trends = await Task.detached(priority: .utility) {
+                TrendCalculator(schedule: engine.schedule).summary(nights: engine.resolvedNights(raw), vitals: vitals, today: today)
+            }.value
         } catch {
             errorMessage = error.localizedDescription
         }

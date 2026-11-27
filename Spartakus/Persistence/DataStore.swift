@@ -2,8 +2,20 @@ import Foundation
 import SwiftData
 import StrainCore
 
-@ModelActor
-actor DataStore: CanonicalStore {
+/// SwiftData's `@ModelActor` runs its work on the main thread (measured on macOS 27), so a sync that imports and
+/// recomputes many days froze the UI. This actor has the same model executor but its own serial queue.
+actor DataStore: ModelActor, CanonicalStore {
+    nonisolated let modelExecutor: any ModelExecutor
+    nonisolated let modelContainer: ModelContainer
+    private nonisolated let queue = DispatchSerialQueue(label: "de.rocu.spartakus.store", qos: .userInitiated)
+
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+        modelExecutor = DefaultSerialModelExecutor(modelContext: ModelContext(modelContainer))
+    }
+
     private var timeZone: TimeZone { .current }
 
     // MARK: CanonicalStore
