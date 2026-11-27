@@ -257,6 +257,14 @@ nothing. The payback is left out of the deficits on purpose, so sleeping the ful
 "Nach Plan in N Nächten halbiert" simulates nights that get their full need. Sleep performance (Schlaf ring) is
 slept / need of that night.
 
+**Naps** (`DECISIONS.md`, 5). Oura's sleeps other than the day's main sleep (`long_sleep`, else the longest of at
+least 3 h) and HealthKit sessions apart from the night (a short session ending 10–22 h is never the night) are
+imported as naps. A nap ending before noon counts toward the night ending that morning, a later one toward the
+coming night; naps inside the resolved main sleep are ignored and per night only the highest-priority source's
+naps count. They add to "slept" for need, debt, the sleep contributor and the Schlaf ring, and today's naps
+shorten tonight's remaining need and so move the bedtime later. A source's night only wins when it is at least
+half as long as the longest night another source saw.
+
 **Recovery and the dynamic need** (`DECISIONS.md`, 1). The sleep contributor compares with the need of that very
 night, so past recovery values change when strain or earlier nights change. `MetricsEngine.recoveryHistory`
 builds the inputs (nights, needs, strains, ACWR, sleep times) once and scores every night against its own window

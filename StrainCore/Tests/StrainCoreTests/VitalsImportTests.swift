@@ -86,6 +86,9 @@ struct VitalsImportTests {
         NightBackfill.markCovered(&tokens, from: first!.lowerBound)
         #expect(NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == first!.lowerBound.adding(days: -1))
+        let fromV2 = ["nightsBackfilledFrom.v2": Data("2016-11-27".utf8)]
+        #expect(NightBackfill.nextChunk(tokens: fromV2, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+                == today.adding(days: -1))
         // Fresh installs still start behind the regular window.
         #expect(NightBackfill.nextChunk(tokens: [:], today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == today.adding(days: -121))

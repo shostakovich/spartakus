@@ -195,7 +195,7 @@ enum Narrative {
 
     /// "1:03 h unter Bedarf · Schuld 1:43 h"
     static func sleepLine(_ sleep: SleepSummary) -> String? {
-        guard let slept = sleep.sleptHours else { return nil }
+        guard let slept = sleep.totalSleptHours else { return nil }
         let delta = slept - sleep.need.totalHours
         let first = abs(delta) < 5.0 / 60 ? "Bedarf erreicht" : delta < 0 ? "\(Format.hm(-delta)) h unter Bedarf" : "\(Format.hm(delta)) h über Bedarf"
         return sleep.debtHours >= 5.0 / 60 ? "\(first) · Schuld \(Format.hm(sleep.debtHours)) h" : "\(first) · keine Schuld"

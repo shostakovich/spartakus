@@ -67,6 +67,11 @@ public enum HRVMetric: String, Codable, Sendable, Hashable {
     case sdnn
 }
 
+/// Main sleep is the default (nil), so payloads of older versions decode as main sleeps.
+public enum SleepKind: String, Codable, Sendable, Hashable {
+    case nap
+}
+
 public struct NightlyRecovery: Hashable, Codable, Sendable {
     public var ref: SourceRef
     public var night: LocalDate
@@ -84,13 +89,15 @@ public struct NightlyRecovery: Hashable, Codable, Sendable {
     public var respiratoryRate: Double?
     /// Mean blood oxygen while asleep, in percent (0–100).
     public var oxygenSaturation: Double?
+    /// nil = the main sleep of the night; `.nap` = a shorter sleep apart from it (counts toward need and debt).
+    public var kind: SleepKind?
     public var sourceBundleID: String?
 
     public init(
         ref: SourceRef, night: LocalDate, sleepStart: Date, sleepEnd: Date, sleepDuration: TimeInterval,
         timeInBed: TimeInterval? = nil, hrv: Double? = nil, hrvMetric: HRVMetric = .rmssd, hrvSeries: [Double] = [],
         lowestHeartRate: Double? = nil, averageHeartRate: Double? = nil, temperatureDeviation: Double? = nil,
-        respiratoryRate: Double? = nil, oxygenSaturation: Double? = nil, sourceBundleID: String? = nil
+        respiratoryRate: Double? = nil, oxygenSaturation: Double? = nil, kind: SleepKind? = nil, sourceBundleID: String? = nil
     ) {
         self.ref = ref
         self.night = night
@@ -106,10 +113,12 @@ public struct NightlyRecovery: Hashable, Codable, Sendable {
         self.temperatureDeviation = temperatureDeviation
         self.respiratoryRate = respiratoryRate
         self.oxygenSaturation = oxygenSaturation
+        self.kind = kind
         self.sourceBundleID = sourceBundleID
     }
 
     public var source: DataSource { ref.source }
+    public var isNap: Bool { kind == .nap }
 }
 
 public struct DailyActivity: Hashable, Codable, Sendable {

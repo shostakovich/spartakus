@@ -41,8 +41,12 @@ struct HealthKitMappingTests {
 
         let nights = SleepSessionBuilder(timeZone: Fixtures.utc).nights(sleep: samples, hrv: hrv, restingHeartRate: [], heartRate: hr)
 
-        #expect(nights.count == 2)
-        let watchNight = nights.first { $0.source == .appleWatch }!
+        #expect(nights.filter { !$0.isNap }.count == 2)
+        // The afternoon session is a nap of its own, not dropped and not the night.
+        let nap = nights.first(where: \.isNap)!
+        #expect(nap.source == .appleWatch)
+        #expect(nap.sleepDuration == 1800)
+        let watchNight = nights.first { $0.source == .appleWatch && !$0.isNap }!
         #expect(watchNight.night == LocalDate(year: 2026, month: 11, day: 20))
         #expect(watchNight.sleepDuration == 25_800)
         #expect(watchNight.hrv == 42)

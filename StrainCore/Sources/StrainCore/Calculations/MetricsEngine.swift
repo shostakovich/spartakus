@@ -73,8 +73,12 @@ public struct Dashboard: Hashable, Sendable {
 public struct SleepSummary: Hashable, Sendable {
     /// Need of the night that ended on the day.
     public var need: SleepNeed
-    /// nil when there was no night.
+    /// The night alone; nil when there was no night.
     public var sleptHours: Double?
+    /// Naps that counted toward that night (in `need.napHours`, repeated here for the views).
+    public var napHours: Double { need.napHours }
+    /// Night plus naps.
+    public var totalSleptHours: Double? { sleptHours.map { $0 + napHours } }
     public var timeInBedHours: Double?
     /// Debt after that night.
     public var debtHours: Double
@@ -95,9 +99,9 @@ public struct SleepSummary: Hashable, Sendable {
         return min(1, sleptHours / timeInBedHours)
     }
 
-    /// Slept / need, 0–100.
+    /// Slept (with naps) / need, 0–100.
     public var performance: Double? {
-        sleptHours.map { min(100, 100 * $0 / max(0.1, need.totalHours)) }
+        totalSleptHours.map { min(100, 100 * $0 / max(0.1, need.totalHours)) }
     }
 }
 
@@ -136,12 +140,18 @@ public struct MetricsEngine: Sendable {
         Dictionary(loads.map { ($0.day, settings.scale.strain(fromTRIMP: $0.trimp)) }, uniquingKeysWith: { _, last in last })
     }
 
-    public func sleepNeeds(nights: [ResolvedNight], strains: [LocalDate: Double]) -> SleepNeedCalculator {
-        SleepNeedCalculator(config: sleepConfig, baseHours: settings.profile.sleepNeedHours, nights: nights, strains: strains)
+    public func sleepNeeds(nights: [ResolvedNight], strains: [LocalDate: Double], naps: [LocalDate: Double] = [:]) -> SleepNeedCalculator {
+        SleepNeedCalculator(config: sleepConfig, baseHours: settings.profile.sleepNeedHours, nights: nights, strains: strains, naps: naps)
     }
 
+    /// Main sleeps only; naps go through `naps(_:nights:)`.
     public func resolvedNights(_ nights: [NightlyRecovery]) -> [ResolvedNight] {
         NightlyRecoveryResolver(priority: settings.nightlyPriority).resolve(nights)
+    }
+
+    /// Nap hours per night they count toward.
+    public func naps(_ records: [NightlyRecovery], nights: [ResolvedNight]) -> [LocalDate: Double] {
+        NightlyRecoveryResolver(priority: settings.nightlyPriority).naps(records, nights: nights, timeZone: timeZone)
     }
 
     public var schedule: MedicationSchedule { settings.medication.schedule }
@@ -177,10 +187,11 @@ public struct MetricsEngine: Sendable {
 
     /// Everything recovery reads, built once. `strains` feed the sleep need and the previous-day contributor,
     /// `loads` the ACWR (DECISIONS.md, 1 and 4).
-    public func recoveryInputs(nights: [ResolvedNight], strains: [LocalDate: Double], loads: [DailyLoad]) -> RecoveryInputs {
+    public func recoveryInputs(nights: [ResolvedNight], strains: [LocalDate: Double], loads: [DailyLoad],
+                               naps: [LocalDate: Double] = [:]) -> RecoveryInputs {
         let regularity = SleepRegularityCalculator(config: sleepConfig, timeZone: timeZone)
         return RecoveryInputs(
-            nights: nights, needs: sleepNeeds(nights: nights, strains: strains), strains: strains,
+            nights: nights, needs: sleepNeeds(nights: nights, strains: strains, naps: naps), strains: strains,
             load: TrainingLoadCalculator(config: settings.load).series(loads),
             sleepTimes: Dictionary(nights.map { ($0.night, regularity.times($0)) }, uniquingKeysWith: { first, _ in first })
         )
@@ -188,15 +199,15 @@ public struct MetricsEngine: Sendable {
 
     /// `strains` default to those of `loads`.
     public func recovery(for day: LocalDate, nights: [ResolvedNight], strains: [LocalDate: Double]? = nil,
-                         loads: [DailyLoad] = []) -> RecoveryResult {
-        let inputs = recoveryInputs(nights: nights, strains: strains ?? self.strains(loads), loads: loads)
+                         loads: [DailyLoad] = [], naps: [LocalDate: Double] = [:]) -> RecoveryResult {
+        let inputs = recoveryInputs(nights: nights, strains: strains ?? self.strains(loads), loads: loads, naps: naps)
         return recoveryCalculator.recovery(for: day, inputs: inputs, medication: settings.medication)
     }
 
     /// Recovery of every night, each against its own baseline. Linear in the number of nights: the inputs are
     /// built once and every night only looks up its windows.
-    public func recoveryHistory(nights: [ResolvedNight], loads: [DailyLoad]) -> [LocalDate: RecoveryResult] {
-        let inputs = recoveryInputs(nights: nights, strains: strains(loads), loads: loads)
+    public func recoveryHistory(nights: [ResolvedNight], loads: [DailyLoad], naps: [LocalDate: Double] = [:]) -> [LocalDate: RecoveryResult] {
+        let inputs = recoveryInputs(nights: nights, strains: strains(loads), loads: loads, naps: naps)
         let calculator = recoveryCalculator
         return Dictionary(nights.map { ($0.night, calculator.recovery(for: $0.night, inputs: inputs, medication: settings.medication)) },
                           uniquingKeysWith: { first, _ in first })
@@ -209,8 +220,8 @@ public struct MetricsEngine: Sendable {
     }
 
     public func sleepSummary(day: LocalDate, nights: [ResolvedNight], strains: [LocalDate: Double],
-                             nightHeartRates: [HeartRateSample]) -> SleepSummary {
-        let needs = sleepNeeds(nights: nights, strains: strains)
+                             nightHeartRates: [HeartRateSample], naps: [LocalDate: Double] = [:]) -> SleepSummary {
+        let needs = sleepNeeds(nights: nights, strains: strains, naps: naps)
         let night = nights.first { $0.night == day }
         let tonight = needs.need(for: day.adding(days: 1))
         let minutes = heartRateMinutes(nightHeartRates, clusters: [])
@@ -269,13 +280,14 @@ public struct MetricsEngine: Sendable {
                           nights: [NightlyRecovery], loads: [DailyLoad], workoutPeaks: [WorkoutPeak] = [],
                           nightHeartRates: [HeartRateSample] = []) -> Dashboard {
         let resolved = resolvedNights(nights)
+        let naps = naps(nights, nights: resolved)
         let bounds = bounds(nights: resolved, asOf: day, workoutPeaks: workoutPeaks)
         let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: bounds)
         var strains = strains(loads.filter { $0.day != day })
         strains[day] = computation.strain.strain
-        let needs = sleepNeeds(nights: resolved, strains: strains)
+        let needs = sleepNeeds(nights: resolved, strains: strains, naps: naps)
         let history = loads.filter { $0.day != day } + [DailyLoad(day: day, trimp: computation.strain.trimp)]
-        let inputs = recoveryInputs(nights: resolved, strains: strains, loads: history)
+        let inputs = recoveryInputs(nights: resolved, strains: strains, loads: history, naps: naps)
         let calculator = recoveryCalculator
         let recovery = calculator.recovery(for: day, inputs: inputs, medication: settings.medication)
         let segment = schedule.segment(on: day)
@@ -288,7 +300,7 @@ public struct MetricsEngine: Sendable {
 
         return Dashboard(
             day: day, strain: computation.strain, workouts: computation.workouts, recovery: recovery, night: night,
-            sleepPerformance: night.map { min(100, 100 * $0.recovery.sleepDuration / (needs.need(for: day).totalHours * 3600)) },
+            sleepPerformance: needs.sleptHours(for: day).map { min(100, 100 * $0 / needs.need(for: day).totalHours) },
             target: target, load: loadPoint, bounds: bounds, segment: segment,
             maxHeartRate: boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks),
             jump: restingHeartRateJump(nights: resolved, asOf: day),
@@ -297,7 +309,7 @@ public struct MetricsEngine: Sendable {
                 return NightRecoverySummary(day: past, night: resolved.first { $0.night == past },
                                             recovery: offset == 0 ? recovery : calculator.recovery(for: past, inputs: inputs, medication: settings.medication))
             },
-            sleep: sleepSummary(day: day, nights: resolved, strains: strains, nightHeartRates: nightHeartRates),
+            sleep: sleepSummary(day: day, nights: resolved, strains: strains, nightHeartRates: nightHeartRates, naps: naps),
             hrvStatusHistory: (0..<readinessConfig.hrvStatusHistoryDays).reversed().compactMap {
                 calculator.hrvStatus(for: day.adding(days: -$0), inputs: inputs, medication: settings.medication)
             }

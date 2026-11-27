@@ -42,8 +42,12 @@ public struct SleepNeed: Hashable, Sendable {
     public var debtBeforeHours: Double
     /// Strain of the day before the night; nil when unknown (then `strainHours` is 0).
     public var previousDayStrain: Double?
+    /// Naps that count toward this night (taken since the morning before it).
+    public var napHours: Double = 0
 
     public var totalHours: Double { baseHours + strainHours + paybackHours }
+    /// What the night itself still has to bring after the naps.
+    public var remainingHours: Double { max(0, totalHours - napHours) }
     /// Base plus strain. Deficits against this (not the total) build the debt, so sleeping the full need
     /// including the payback actually reduces it.
     public var requiredHours: Double { baseHours + strainHours }
@@ -59,20 +63,31 @@ public struct SleepDebtNight: Hashable, Sendable {
 }
 
 /// Need and debt per night. Debt = running sum of (required − slept) over the last `debtNights` nights,
-/// floored at 0 after every night. Nights without data add nothing.
+/// floored at 0 after every night. Nights without data add nothing. Slept = the night plus the naps that count
+/// toward it.
 public struct SleepNeedCalculator: Sendable {
     public var config: SleepConfig
     public var baseHours: Double
     private let slept: [LocalDate: Double]
     private let strains: [LocalDate: Double]
+    private let naps: [LocalDate: Double]
 
-    /// `strains`: day strain per local day; the need of a night uses the day before it.
-    public init(config: SleepConfig = .init(), baseHours: Double, nights: [ResolvedNight], strains: [LocalDate: Double]) {
+    /// `strains`: day strain per local day; the need of a night uses the day before it. `naps`: hours per night
+    /// they count toward (`NightlyRecoveryResolver.naps`).
+    public init(config: SleepConfig = .init(), baseHours: Double, nights: [ResolvedNight], strains: [LocalDate: Double],
+                naps: [LocalDate: Double] = [:]) {
         self.config = config
         self.baseHours = baseHours
-        slept = Dictionary(nights.map { ($0.night, $0.recovery.sleepDuration / 3600) }, uniquingKeysWith: { first, _ in first })
+        slept = Dictionary(nights.map { ($0.night, $0.recovery.sleepDuration / 3600 + (naps[$0.night] ?? 0)) },
+                           uniquingKeysWith: { first, _ in first })
         self.strains = strains
+        self.naps = naps
     }
+
+    public func napHours(for night: LocalDate) -> Double { naps[night] ?? 0 }
+
+    /// The night plus its naps; nil without a night.
+    public func sleptHours(for night: LocalDate) -> Double? { slept[night] }
 
     public func requiredHours(for night: LocalDate) -> Double {
         baseHours + strainHours(for: night).hours
@@ -96,7 +111,8 @@ public struct SleepNeedCalculator: Sendable {
         let strain = strainHours(for: night)
         let debt = debt(after: night.adding(days: -1))
         return SleepNeed(night: night, baseHours: baseHours, strainHours: strain.hours,
-                         paybackHours: payback(forDebt: debt), debtBeforeHours: debt, previousDayStrain: strain.strain)
+                         paybackHours: payback(forDebt: debt), debtBeforeHours: debt, previousDayStrain: strain.strain,
+                         napHours: napHours(for: night))
     }
 
     /// The `debtNights` nights ending with `night`, oldest first, with the running debt.
@@ -281,7 +297,8 @@ public struct BedtimeAdvisor: Sendable {
         }
         let latency = median(latencies) ?? config.defaultLatencyMinutes
         let wakeDate = night.startDate(in: timeZone).addingTimeInterval(wake * 60)
-        let ideal = wakeDate.addingTimeInterval(-(need.totalHours * 3600 + latency * 60))
+        // Naps already taken today shorten what the night has to bring.
+        let ideal = wakeDate.addingTimeInterval(-(need.remainingHours * 3600 + latency * 60))
         let usualStart = median(learned.map { SleepClock.minutes($0.recovery.sleepStart, night: $0.night, timeZone: timeZone) })
         let usual = usualStart.map { SleepClock.date(minutes: $0 - latency, night: night, timeZone: timeZone) }
         var bedtime = ideal

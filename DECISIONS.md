@@ -71,3 +71,20 @@ now land at 80–95, so target strain sees green more often. ACWR counts twice (
 target adjustment). Breathing rate and SpO₂ are imported (Oura `average_breath` and `daily_spo2` with a new scope,
 HealthKit) and the night history is fetched once more. Tags still change nothing. The time of the heart-rate
 low point (Oura's recovery index) is not a contributor yet.
+
+## 5. Naps are kept apart from the night and count toward need and debt
+
+**Context.** For Sunday, 22 November the Oura API had only a 10-minute afternoon nap under that day. The mapper
+took it as the night and the resolver let it win by source priority over full nights from the Watch, the Oura app
+and Garmin, so the day showed 11 minutes of sleep. HealthKit dropped every session but the longest of a day.
+
+**Decision.** A night is a main sleep: Oura's `long_sleep`, else a sleep of at least 3 h; in HealthKit the day's
+longest session unless it is short and ends in the daytime. Everything else is a nap (`NightlyRecovery.kind`).
+The resolver ignores naps and skips a source whose night is less than half of the longest another source saw.
+Naps count toward the night after them (before noon: the night ending that morning), without the parts inside the
+main sleep and only from one source per night; they add to slept hours for need, debt, recovery and the Schlaf
+ring, and today's naps shorten tonight's remaining need and the bedtime.
+
+**Consequences.** Nights, debts and recovery values of days with naps or a mistaken night change once. The night
+history is fetched a third time (backfill v3) so stored nights get their kind. Naps don't feed baselines, the
+HRV status or regularity, and the journal's sleep-duration outcome stays the night alone.

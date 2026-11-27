@@ -189,9 +189,9 @@ public struct RecoveryCalculator: Sendable {
             readings[.oxygenSaturation] = reading(.oxygenSaturation, value: value, stats: stats, harmfulWhenHigh: false)
         }
 
-        // Sleep against the dynamic need of this very night (DECISIONS.md, 1).
+        // Sleep (with its naps) against the dynamic need of this very night (DECISIONS.md, 1).
         let need = inputs.needs.need(for: day).totalHours
-        let slept = tonight.sleepDuration / 3600
+        let slept = inputs.needs.sleptHours(for: day) ?? tonight.sleepDuration / 3600
         scores[.sleep] = (r.sleep.score(slept - need), slept, need)
 
         let debt = inputs.needs.debtSeries(through: day)

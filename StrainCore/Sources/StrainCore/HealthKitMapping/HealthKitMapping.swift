@@ -72,9 +72,11 @@ public struct SleepSessionBuilder: Sendable {
                        heartRate: [RawQuantitySample], respiratoryRate: [RawQuantitySample] = [],
                        oxygenSaturation: [RawQuantitySample] = []) -> [NightlyRecovery] {
         Dictionary(grouping: sleep, by: \.source).flatMap { source, samples in
-            sessions(samples).map {
-                night(for: $0, source: source, hrv: hrv, restingHeartRate: restingHeartRate, heartRate: heartRate,
-                      respiratoryRate: respiratoryRate, oxygenSaturation: oxygenSaturation)
+            sessions(samples).compactMap { session -> NightlyRecovery? in
+                session.isMain
+                    ? night(for: session, source: source, hrv: hrv, restingHeartRate: restingHeartRate, heartRate: heartRate,
+                            respiratoryRate: respiratoryRate, oxygenSaturation: oxygenSaturation)
+                    : nap(session, source: source)
             }
         }
         .sorted { ($0.night, $0.ref) < ($1.night, $1.ref) }
@@ -85,7 +87,15 @@ public struct SleepSessionBuilder: Sendable {
         var end: Date
         var asleep: TimeInterval
         var inBed: TimeInterval
+        /// The main sleep of its wake-up day; the other sessions are naps.
+        var isMain = false
     }
+
+    /// A day's longest session is its night, unless it is short and ends in the daytime: then the day has only naps.
+    public var minimumNightSeconds: TimeInterval = 3 * 3600
+    public var minimumNapSeconds: TimeInterval = 10 * 60
+    /// Local hours in which a short sleep ends when it is a nap: [10, 22).
+    public var napEndHours = 10..<22
 
     func sessions(_ samples: [RawSleepSample]) -> [Session] {
         let asleep = merged(samples.filter { $0.stage == .asleep }.map { ($0.start, $0.end) })
@@ -107,8 +117,18 @@ public struct SleepSessionBuilder: Sendable {
             sessions[index].inBed = bed.map { $0.1.timeIntervalSince($0.0) }.reduce(0, +)
         }
 
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         return Dictionary(grouping: sessions) { LocalDate($0.end, in: timeZone) }
-            .values.map { $0.max { $0.asleep < $1.asleep }! }
+            .values.flatMap { day -> [Session] in
+                var day = day
+                if let index = day.indices.max(by: { day[$0].asleep < day[$1].asleep }) {
+                    let longest = day[index]
+                    let daytime = napEndHours.contains(calendar.component(.hour, from: longest.end))
+                    day[index].isMain = longest.asleep >= minimumNightSeconds || !daytime
+                }
+                return day.filter { $0.isMain || $0.asleep >= minimumNapSeconds }
+            }
             .sorted { $0.start < $1.start }
     }
 
@@ -122,6 +142,16 @@ public struct SleepSessionBuilder: Sendable {
             }
         }
         return result
+    }
+
+    private func nap(_ session: Session, source: HealthKitSourceInfo) -> NightlyRecovery {
+        let day = LocalDate(session.end, in: timeZone)
+        return NightlyRecovery(
+            ref: SourceRef(source: HealthKitSourceClassifier.classify(source),
+                           recordID: "\(source.bundleID)|\(day)|nap|\(Int(session.start.timeIntervalSince1970))"),
+            night: day, sleepStart: session.start, sleepEnd: session.end, sleepDuration: session.asleep,
+            timeInBed: max(session.inBed, session.asleep), kind: .nap, sourceBundleID: source.bundleID
+        )
     }
 
     private func night(for session: Session, source: HealthKitSourceInfo, hrv: [RawQuantitySample],

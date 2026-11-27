@@ -77,8 +77,9 @@ struct OuraMapperTests {
 
         let nights = OuraMapper.nights(sleeps: sleeps, readiness: readiness)
 
-        #expect(nights.count == 1)
-        let night = nights[0]
+        #expect(nights.count == 2)
+        #expect(nights.filter(\.isNap).map(\.ref.recordID) == ["nap"])
+        let night = nights.first { !$0.isNap }!
         #expect(night.ref == SourceRef(source: .ouraAPI, recordID: "main"))
         #expect(night.night == LocalDate(year: 2026, month: 11, day: 20))
         #expect(night.sleepDuration == 25200)

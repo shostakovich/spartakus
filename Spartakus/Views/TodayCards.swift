@@ -202,7 +202,7 @@ struct BedtimeCard: View {
                 Text(isToday ? "Heute Abend ins Bett" : "Am Abend ins Bett").font(.headline)
                 Spacer()
                 if detailed {
-                    Text("Bedarf \(Format.hm(plan.need.totalHours)) h").font(.subheadline).foregroundStyle(Color.sleepSoft)
+                    Text("Bedarf \(Format.hm(plan.need.remainingHours)) h").font(.subheadline).foregroundStyle(Color.sleepSoft)
                 } else {
                     Image(systemName: "moon.stars").foregroundStyle(Color.sleepText)
                 }
@@ -216,6 +216,10 @@ struct BedtimeCard: View {
             }
             NeedBar(need: plan.need, height: 10)
             NeedLegend(need: plan.need)
+            if plan.need.napHours > 0 {
+                Text("\(Format.hoursOrMinutes(plan.need.napHours)) Nickerchen heute schon abgezogen.")
+                    .font(.footnote).foregroundStyle(Color.sleepSoft)
+            }
             if plan.isLimited {
                 Text("Der volle Bedarf hieße \(Format.clock(plan.idealBedtime)). Lieber nah an deiner üblichen Zeit bleiben und die Schuld über mehrere Nächte abbauen.")
                     .font(.footnote).foregroundStyle(Color.sleepSoft)

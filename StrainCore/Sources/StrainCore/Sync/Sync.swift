@@ -184,18 +184,20 @@ public struct Deletion: Hashable, Sendable {
 /// and record in their anchor how far back they got, so an interrupted backfill resumes where it stopped.
 /// A regular sync without anchor (first or full resync) starts with fresh tokens and so backfills again.
 public enum NightBackfill {
-    /// v2: nights gained respiratory rate and SpO₂, so the history is fetched once more.
-    static let tokenKey = "nightsBackfilledFrom.v2"
-    /// The key of the first backfill. Present without a v2 key means an upgrade: the v2 pass then starts at
-    /// yesterday, so the nights of the regular window get the new fields too (the regular sync only re-fetches
-    /// its last days).
-    static let legacyTokenKey = "nightsBackfilledFrom"
+    /// v2: nights gained respiratory rate and SpO₂; v3: naps are kept apart from the night. Each fetches the
+    /// history once more.
+    static let tokenKey = "nightsBackfilledFrom.v3"
+    /// Keys of earlier passes. One of them without the current key means an upgrade: the new pass then starts at
+    /// yesterday, so the nights of the regular window are fetched again too (the regular sync only re-fetches its
+    /// last days).
+    static let legacyTokenKeys = ["nightsBackfilledFrom", "nightsBackfilledFrom.v2"]
 
     /// The next range to fetch, or nil when the history reaches `today − historyDays`.
     public static func nextChunk(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int,
                                  chunkDays: Int) -> ClosedRange<LocalDate>? {
         let target = today.adding(days: -historyDays)
-        let start = tokens[legacyTokenKey] != nil ? today.adding(days: -1) : today.adding(days: -regularHistoryDays - 1)
+        let upgraded = legacyTokenKeys.contains { tokens[$0] != nil }
+        let start = upgraded ? today.adding(days: -1) : today.adding(days: -regularHistoryDays - 1)
         let end = coveredFrom(tokens).map { $0.adding(days: -1) } ?? start
         guard end >= target else { return nil }
         return max(target, end.adding(days: -(chunkDays - 1)))...end

@@ -14,7 +14,7 @@ struct SleepDetailView: View {
                     header(dashboard, sleep)
                     tiles(sleep)
                     if let plan = sleep.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today, detailed: true) }
-                    if let slept = sleep.sleptHours { needCard(sleep.need, slept: slept) }
+                    if let slept = sleep.totalSleptHours { needCard(sleep.need, slept: slept) }
                     debtCard(sleep)
                     if let regularity = sleep.regularity { regularityCard(regularity) }
                     if let nadir = sleep.nadir { nadirCard(nadir, sleep: sleep, dashboard: dashboard) }
@@ -55,9 +55,12 @@ struct SleepDetailView: View {
             MetricRing(progress: (sleep.performance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.16),
                        size: 196, lineWidth: 18) {
                 VStack(spacing: 2) {
-                    Text(sleep.sleptHours.map { Format.hm($0) } ?? "–")
+                    Text(sleep.totalSleptHours.map { Format.hm($0) } ?? "–")
                         .font(.system(size: 50, weight: .bold, design: .rounded)).monospacedDigit()
                     Text("von \(Format.hm(sleep.need.totalHours)) h Bedarf").font(.subheadline).foregroundStyle(.secondary)
+                    if sleep.napHours > 0 {
+                        Text("inkl. \(Format.hoursOrMinutes(sleep.napHours)) Nickerchen").font(.caption).foregroundStyle(.secondary)
+                    }
                     if let performance = sleep.performance {
                         Text("\(Int(performance.rounded())) %")
                             .font(.system(.footnote, design: .rounded).weight(.bold))
@@ -265,7 +268,7 @@ struct SleepDetailView: View {
                 Circle().fill(Color.recovery(score.zone)).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.headline)
-                    Text("\(sleep.sleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((share * 100).rounded())) %")
+                    Text("\(sleep.totalSleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((share * 100).rounded())) %")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -456,7 +459,7 @@ struct SleepSummaryCard: View {
                 NavigationLink("Details ›", value: SleepRoute(day: dashboard.day)).font(.subheadline)
             }
             HStack(spacing: 8) {
-                value("Geschlafen", sleep.sleptHours.map { Format.hm($0) } ?? "–")
+                value("Geschlafen", sleep.totalSleptHours.map { Format.hm($0) } ?? "–")
                 value("Bedarf", Format.hm(sleep.need.totalHours))
                 value("Schuld", Format.hm(sleep.debtHours), color: sleep.debtHours >= 5.0 / 60 ? .harmText : .primary)
                 value("Tiefpunkt", sleep.nadir.map { Format.clock($0.time) } ?? "–")
