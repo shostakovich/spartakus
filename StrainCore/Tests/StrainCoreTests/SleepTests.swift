@@ -132,39 +132,6 @@ struct SleepTests {
         #expect(strained.value < rested.value)
     }
 
-    @Test func breakdownSplitsPointsAroundFiftyInProportionToWeightedZ() {
-        var score = RecoveryScore(value: 0, zone: .yellow, hrvZ: 1.2, restingHeartRateZ: 0.3, sleepZ: -0.9, temperaturePenalty: 0)
-        let combined = (1.2 * 0.5 + 0.3 * 0.3 - 0.9 * 0.2) / 1.0
-        score.value = 100 * 0.5 * (1 + erf(1.5 * combined / 2.squareRoot()))
-
-        let breakdown = score.breakdown
-
-        #expect(breakdown.total == Int(score.value.rounded()))
-        #expect(breakdown.parts.map(\.points).reduce(0, +) == breakdown.total - 50)
-        #expect(breakdown.parts.map(\.component) == [.hrv, .restingHeartRate, .sleep])
-        let hrv = breakdown.part(.hrv)!.exactPoints, sleep = breakdown.part(.sleep)!.exactPoints
-        #expect(abs(hrv / sleep - (1.2 * 0.5) / (-0.9 * 0.2)) < 1e-9)
-        #expect(abs(breakdown.parts.map(\.exactPoints).reduce(0, +) - (score.value - 50)) < 1e-9)
-    }
-
-    @Test func breakdownShowsTheTemperaturePenaltyAndStaysStableAroundFifty() {
-        var hot = RecoveryScore(value: 0, zone: .red, hrvZ: 0.4, restingHeartRateZ: 0.4, sleepZ: 0.4, temperaturePenalty: 1.0)
-        hot.value = 100 * 0.5 * (1 + erf(1.5 * (0.4 - 1.0) / 2.squareRoot()))
-        let parts = hot.breakdown.parts
-        #expect(parts.last?.component == .temperature)
-        #expect(parts.last!.points < 0)
-        #expect(parts.map(\.points).reduce(0, +) == hot.breakdown.total - 50)
-
-        // HRV and sleep cancel out exactly: the split uses the slope at 50 instead of dividing by zero.
-        let even = RecoveryScore(value: 50, zone: .yellow, hrvZ: 0.4, restingHeartRateZ: nil, sleepZ: -1.0, temperaturePenalty: 0,
-                                 weights: ComponentWeights(hrv: 0.5, restingHeartRate: 0.3, sleep: 0.2))
-        let split = even.breakdown
-        #expect(split.parts.count == 2)
-        #expect(split.parts.map(\.points).reduce(0, +) == 0)
-        #expect(split.part(.hrv)!.exactPoints > 0)
-        #expect(abs(split.part(.hrv)!.exactPoints + split.part(.sleep)!.exactPoints) < 1e-9)
-    }
-
     // MARK: Regularity
 
     @Test func regularityComparesWithMediansOfTheNightsBeforeAcrossMidnight() throws {

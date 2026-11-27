@@ -38,15 +38,35 @@ public struct LocalDate: Hashable, Comparable, Codable, Sendable, CustomStringCo
         DateInterval(start: startDate(in: timeZone), end: adding(days: 1).startDate(in: timeZone))
     }
 
+    /// Pure arithmetic (no Calendar): recovery windows add days tens of thousands of times over a long history.
     public func adding(days: Int) -> LocalDate {
-        let utc = TimeZone(identifier: "UTC")!
-        let shifted = startDate(in: utc).addingTimeInterval(TimeInterval(days) * 86_400)
-        return LocalDate(shifted, in: utc)
+        LocalDate(dayNumber: dayNumber + days)
     }
 
     public func days(until other: LocalDate) -> Int {
-        let utc = TimeZone(identifier: "UTC")!
-        return Int(((other.startDate(in: utc).timeIntervalSince(startDate(in: utc))) / 86_400).rounded())
+        other.dayNumber - dayNumber
+    }
+
+    /// Days since 1970-01-01 in the proleptic Gregorian calendar (Howard Hinnant's `days_from_civil`).
+    public var dayNumber: Int {
+        let y = month <= 2 ? year - 1 : year
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * ((month + 9) % 12) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
+    }
+
+    public init(dayNumber: Int) {
+        let z = dayNumber + 719_468
+        let era = (z >= 0 ? z : z - 146_096) / 146_097
+        let dayOfEra = z - era * 146_097
+        let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36_524 - dayOfEra / 146_096) / 365
+        let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+        let shiftedMonth = (5 * dayOfYear + 2) / 153
+        let day = dayOfYear - (153 * shiftedMonth + 2) / 5 + 1
+        let month = shiftedMonth < 10 ? shiftedMonth + 3 : shiftedMonth - 9
+        self.init(year: yearOfEra + era * 400 + (month <= 2 ? 1 : 0), month: month, day: day)
     }
 
     /// Monday-based start of the week containing this date.

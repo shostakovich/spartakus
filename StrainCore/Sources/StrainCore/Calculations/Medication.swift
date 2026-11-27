@@ -60,27 +60,16 @@ public struct MedicationConfig: Sendable, Hashable {
     public var minimumWorkoutsForMaxHeartRate = 8
     /// The estimate is this percentile (nearest rank) of the per-workout peak minute values.
     public var workoutPeakPercentile = 0.9
-    /// Recovery weights in beta-blocker phases: resting HR is capped by the drug, so it counts little.
-    public var betaBlockerWeights = ComponentWeights(hrv: 0.6, restingHeartRate: 0.1, sleep: 0.3)
+    /// In beta-blocker phases resting HR is capped by the drug, so its recovery weight is multiplied by this
+    /// before the weights are normalised again.
+    public var betaBlockerRestingHeartRateFactor = 1.0 / 3
 
     public init() {}
 }
 
-public struct ComponentWeights: Codable, Sendable, Hashable {
-    public var hrv: Double
-    public var restingHeartRate: Double
-    public var sleep: Double
-
-    public init(hrv: Double, restingHeartRate: Double, sleep: Double) {
-        self.hrv = hrv
-        self.restingHeartRate = restingHeartRate
-        self.sleep = sleep
-    }
-}
-
 public struct MedicationSettings: Codable, Sendable, Hashable {
     public var phases: [MedicationPhase] = []
-    /// Beta-blocker phases use `config.betaBlockerWeights` for recovery.
+    /// Beta-blocker phases weigh resting HR with `config.betaBlockerRestingHeartRateFactor` in recovery.
     public var reduceRestingHeartRateWeight = true
     /// VO₂max is shown grey as an estimate in beta-blocker phases.
     public var markVO2MaxAsEstimate = true

@@ -229,7 +229,7 @@ extension MetricsEngine {
                                 impact analyzer: ImpactAnalyzer = .init()) -> JournalInsights {
         let nights = resolvedNights(input.nights)
         let strains = strains(input.loads)
-        let recoveries = recoveryHistory(nights: nights, strains: strains)
+        let recoveries = recoveryHistory(nights: nights, loads: input.loads)
         let byNight = Dictionary(nights.map { ($0.night, $0) }, uniquingKeysWith: { first, _ in first })
 
         // Facts per day.

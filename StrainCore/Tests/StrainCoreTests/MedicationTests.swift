@@ -27,25 +27,6 @@ struct MedicationTests {
 
     // MARK: Without phases nothing changes
 
-    /// The recovery algorithm as it was before medication phases, kept verbatim as a reference.
-    func legacyRecovery(for day: LocalDate, nights: [ResolvedNight], sleepNeedHours: Double, config: RecoveryConfig = .init()) -> Double? {
-        guard let today = nights.first(where: { $0.night == day })?.recovery else { return nil }
-        let window = day.adding(days: -config.baselineDays)...day.adding(days: -1)
-        let baseline = nights.map(\.recovery).filter { window.contains($0.night) }
-        guard baseline.filter({ $0.hrv != nil || $0.lowestHeartRate != nil }).count >= config.calibrationNights else { return nil }
-        let w = config.weights
-        let clamp = { (z: Double) in min(3, max(-3, z)) }
-        let hrvStats = Stats(baseline.filter { $0.hrvMetric == today.hrvMetric }.compactMap(\.hrv).filter { $0 > 0 }.map(log), minimumSD: 0.05)
-        let hrvZ = today.hrv.flatMap { value in hrvStats.map { clamp((log(value) - $0.mean) / $0.sd) } }
-        let rhrStats = Stats(baseline.compactMap(\.lowestHeartRate), minimumSD: 1)
-        let rhrZ = today.lowestHeartRate.flatMap { value in rhrStats.map { clamp(-(value - $0.mean) / $0.sd) } }
-        let sleepZ = min(1, max(-3, (today.sleepDuration / 3600 - sleepNeedHours) / w.sleepHoursPerZ))
-        let available = [(hrvZ, w.hrv), (rhrZ, w.restingHeartRate), (Optional(sleepZ), w.sleep)].compactMap { z, weight in z.map { ($0, weight) } }
-        let combined = available.map { $0.0 * $0.1 }.reduce(0, +) / available.map(\.1).reduce(0, +)
-        let penalty = max(0, abs(today.temperatureDeviation ?? 0) - w.temperatureTolerance) * w.temperaturePenaltyPerDegree
-        return 100 * 0.5 * (1 + erf((combined - penalty) * w.spread / 2.squareRoot()))
-    }
-
     @Test func withoutPhasesEverythingIsCalculatedAsBefore() {
         let raw = nights(-70, 0, lowestHR: { 48 + Double(abs($0 * 7) % 9) }, hrv: { 40 + Double(abs($0 * 5) % 23) }, sleepHours: 7.2)
         let all = resolved(raw)
@@ -62,11 +43,10 @@ struct MedicationTests {
                 // Sleep compares with the dynamic need of the night (DECISIONS.md, 1); phases change nothing else.
                 let need = engine.sleepNeeds(nights: all, strains: [:]).need(for: d(offset)).totalHours
                 #expect(need > 8)
-                let expected = legacyRecovery(for: d(offset), nights: all, sleepNeedHours: need)
                 let actual = engine.recovery(for: d(offset), nights: all).score
-                #expect(expected != nil)
-                #expect(actual?.value == expected)
-                #expect(actual?.weights == ComponentWeights(hrv: 0.5, restingHeartRate: 0.3, sleep: 0.2))
+                #expect(actual?.sleepNeedHours == need)
+                #expect(actual?.isRestingHeartRateReduced == false)
+                #expect(actual?.baselineNights == min(60, 70 + offset))
             }
             let dashboard = engine.dashboard(day: day, workouts: [], heartRates: [], overrides: [], nights: raw, loads: [])
             #expect(dashboard.segment == .unbounded)
@@ -199,23 +179,28 @@ struct MedicationTests {
         let longer = resolved(nights(-80, 14, lowestHR: { $0 >= -4 ? 54 : 62 }))
         let score = engine.recovery(for: d(10), nights: longer).score
         #expect(score?.baselineNights == 14)
-        #expect(score?.restingHeartRateBaseline == 54)
+        #expect(score?.contributor(.restingHeartRate)?.reference == 54)
     }
 
-    @Test func betaBlockerPhasesUseTheirOwnWeights() {
+    @Test func betaBlockerPhasesWeighRestingHeartRateAThird() throws {
         let all = resolved(nights(-40, 0))
         let betaBlocker = MedicationPhase(kind: .betaBlocker, start: d(-30))
         let pause = MedicationPhase(kind: .pause, start: d(-30))
 
-        let reduced = MetricsEngine(settings: settings([betaBlocker])).recovery(for: day, nights: all).score
-        #expect(reduced?.weights == ComponentWeights(hrv: 0.6, restingHeartRate: 0.1, sleep: 0.3))
-
-        let standard = MetricsEngine(settings: settings([pause])).recovery(for: day, nights: all).score
-        #expect(standard?.weights == ComponentWeights(hrv: 0.5, restingHeartRate: 0.3, sleep: 0.2))
+        let reduced = try #require(MetricsEngine(settings: settings([betaBlocker])).recovery(for: day, nights: all).score)
+        let standard = try #require(MetricsEngine(settings: settings([pause])).recovery(for: day, nights: all).score)
+        #expect(reduced.isRestingHeartRateReduced)
+        #expect(!standard.isRestingHeartRateReduced)
+        let weight = { (score: RecoveryScore) in score.contributor(.restingHeartRate)!.weight }
+        let rawSum = standard.contributors.map { ReadinessConfig().weights[$0.contributor]! }.reduce(0, +)
+        #expect(abs(weight(standard) - 0.20 / rawSum) < 1e-9)
+        #expect(abs(weight(reduced) - (0.20 / 3) / (rawSum - 0.20 + 0.20 / 3)) < 1e-9)
+        #expect(abs(reduced.contributors.map(\.weight).reduce(0, +) - 1) < 1e-9)
 
         var off = settings([betaBlocker])
         off.medication.reduceRestingHeartRateWeight = false
-        #expect(MetricsEngine(settings: off).recovery(for: day, nights: all).score?.weights == standard?.weights)
+        let unreduced = try #require(MetricsEngine(settings: off).recovery(for: day, nights: all).score)
+        #expect(unreduced.contributors.map(\.weight) == standard.contributors.map(\.weight))
     }
 
     @Test func weightsChangeTheScore() {
