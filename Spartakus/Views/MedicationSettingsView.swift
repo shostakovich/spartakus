@@ -44,11 +44,10 @@ struct MedicationSettingsView: View {
                 }
 
                 if phases.contains(where: \.isBetaBlocker) {
-                    let weights = model.settings.metrics.medication.config.betaBlockerWeights
                     Section {
                         Toggle(isOn: medication.reduceRestingHeartRateWeight) {
                             Text("Ruhepuls weniger gewichten")
-                            Text("HRV \(percent(weights.hrv)) · Schlaf \(percent(weights.sleep)) · Ruhepuls \(percent(weights.restingHeartRate))")
+                            Text("Ruhepuls zählt ein Drittel (≈ 7 % statt 20 %)")
                         }
                         Toggle(isOn: medication.markVO2MaxAsEstimate) {
                             Text("VO₂max als Schätzung markieren")
@@ -100,7 +99,6 @@ struct MedicationSettingsView: View {
                                                   maxHeartRateSource: kind == .betaBlocker ? .workouts : .formula), isNew: true)
     }
 
-    private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded())) %" }
 }
 
 struct PhaseEditorView: View {

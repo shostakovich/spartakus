@@ -124,7 +124,10 @@ struct TodayView: View {
                     .buttonStyle(.plain)
             }
             StrainTargetCard(dashboard: dashboard)
-            if let score = dashboard.recovery.score { RecoveryBreakdownCard(score: score, night: dashboard.night?.recovery) }
+            if let score = dashboard.recovery.score {
+                RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
+                NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery, compact: true)
+            }
             workouts(dashboard)
         }
     }
@@ -148,7 +151,10 @@ struct TodayView: View {
             VStack(spacing: 12) {
                 if let plan = dashboard.sleep?.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today, detailed: true) }
                 if let sleep = dashboard.sleep { SleepSummaryCard(dashboard: dashboard, sleep: sleep) }
-                if let score = dashboard.recovery.score { RecoveryBreakdownCard(score: score, night: dashboard.night?.recovery, compact: true) }
+                if let score = dashboard.recovery.score {
+                    RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
+                    NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery, compact: true)
+                }
             }
             .frame(width: 520)
         }
@@ -274,26 +280,6 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain)
             }
-        }
-    }
-}
-
-extension RecoveryNotice {
-    var text: String {
-        switch self {
-        case let .temperature(deviation): "Gedämpft: Hauttemperatur \(Format.signed(deviation)) °C über der Basis."
-        case let .shortSleep(hours): "Etwas gedämpft: \(Format.number(hours, digits: 1)) h weniger Schlaf als dein Bedarf."
-        case .lowHRV: "HRV deutlich unter deiner Basis."
-        case .highRestingHeartRate: "Ruhepuls deutlich über deiner Basis."
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .temperature: "thermometer.medium"
-        case .shortSleep: "moon"
-        case .lowHRV: "waveform.path"
-        case .highRestingHeartRate: "heart"
         }
     }
 }

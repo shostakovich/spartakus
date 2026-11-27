@@ -1,7 +1,8 @@
+import Charts
 import SwiftUI
 import StrainCore
 
-/// Components, weights and baseline of the recovery score plus the last seven nights.
+/// Contributors, HRV status, night vitals and the last seven nights.
 struct RecoveryDetailView: View {
     @Environment(AppModel.self) private var model
 
@@ -11,7 +12,13 @@ struct RecoveryDetailView: View {
                 if let dashboard = model.dashboard {
                     header(dashboard)
                     if let score = dashboard.recovery.score {
-                        components(score, dashboard)
+                        RecoveryContributorsCard(score: score, day: dashboard.day)
+                        if score.isRestingHeartRateReduced {
+                            Text("Der Ruhepuls ist medikamentös gedeckelt und zählt deshalb nur ein Drittel.")
+                                .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        if !dashboard.hrvStatusHistory.isEmpty { hrvStatus(dashboard.hrvStatusHistory) }
+                        NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery)
                     }
                     history(dashboard)
                     moreValues(dashboard)
@@ -84,90 +91,38 @@ struct RecoveryDetailView: View {
         }
     }
 
-    /// What lifts and what lowers the score, in one sentence.
+    /// What costs points, largest first: "Abzüge: Ruhepuls −5, Vortag −1."
     private func summary(_ score: RecoveryScore) -> String {
-        let parts = rows(score).filter { abs($0.contribution) >= 0.1 }.sorted { abs($0.contribution) > abs($1.contribution) }
-        guard !parts.isEmpty else { return "Alles im Bereich deiner Basis." }
-        let lifts = parts.filter { $0.contribution > 0 }.map(\.name)
-        let lowers = parts.filter { $0.contribution < 0 }.map(\.name)
-        var sentences: [String] = []
-        if !lifts.isEmpty { sentences.append("\(ListFormatter.localizedString(byJoining: lifts)) über deiner Basis") }
-        if !lowers.isEmpty { sentences.append("\(ListFormatter.localizedString(byJoining: lowers)) darunter") }
-        return sentences.joined(separator: ", ") + "."
+        let costly = score.byDeduction.filter { $0.deduction >= 1 }.prefix(3)
+        guard !costly.isEmpty else { return "Alles im Bereich deiner Basis." }
+        return "Abzüge: " + costly.map { "\(Narrative.contributorName($0.contributor)) −\(Int($0.deduction.rounded()))" }.joined(separator: ", ") + "."
     }
 
-    struct Row: Identifiable {
-        let name: String
-        let weight: Double
-        let value: String
-        let basis: String
-        let z: Double?
-        var id: String { name }
-        var contribution: Double { (z ?? 0) * weight }
-
-        var effect: String {
-            guard z != nil else { return "fehlt" }
-            switch contribution {
-            case 0.25...: return "hebt"
-            case 0.1..<0.25: return "hebt leicht"
-            case -0.1..<0.1: return "kaum"
-            case -0.25 ..< -0.1: return "senkt leicht"
-            default: return "senkt"
-            }
-        }
-    }
-
-    private func rows(_ score: RecoveryScore) -> [Row] {
-        let night = model.dashboard?.night?.recovery
-        return [
-            Row(name: "HRV", weight: score.weights.hrv, value: night?.hrv.map { "\(Int($0.rounded())) ms" } ?? "–",
-                basis: score.hrvBaseline.map { "Basis \(Int($0.rounded())) ms" } ?? "keine Basis", z: score.hrvZ),
-            Row(name: "Ruhepuls", weight: score.weights.restingHeartRate, value: night?.lowestHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                basis: score.restingHeartRateBaseline.map { "Basis \(Int($0.rounded())) bpm" } ?? "keine Basis", z: score.restingHeartRateZ),
-            Row(name: "Schlaf", weight: score.weights.sleep, value: night.map { Format.duration($0.sleepDuration) } ?? "–",
-                basis: "Bedarf \(Format.hm(score.sleepNeedHours)) h", z: score.sleepZ),
-        ]
-        .sorted { $0.weight > $1.weight }
-    }
-
-    private func components(_ score: RecoveryScore, _ dashboard: Dashboard) -> some View {
-        Card {
-            HStack {
-                Text("Woraus sie besteht").font(.headline)
+    /// Garmin-style: the 7-night mean against the personal band over the last four weeks.
+    private func hrvStatus(_ history: [HRVStatus]) -> some View {
+        let latest = history.last!
+        return Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Text("HRV-Status").font(.headline)
                 Spacer()
-                if dashboard.phase?.isBetaBlocker == true && score.weights.restingHeartRate < 0.2 {
-                    PhaseLabel(text: "Betablocker")
-                } else {
-                    Text("Standard").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text(Narrative.hrvStatusName(latest.state)).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(latest.state == .balanced ? Color.green : Color.harmText)
+            }
+            Chart {
+                ForEach(history, id: \.day) { status in
+                    let date = status.day.startDate(in: .current)
+                    AreaMark(x: .value("Tag", date), yStart: .value("Unten", status.lowerMs), yEnd: .value("Oben", status.upperMs))
+                        .foregroundStyle(Color.vitalsBand)
+                    LineMark(x: .value("Tag", date), y: .value("7 Nächte", status.meanMs))
+                        .foregroundStyle(Color.green)
+                        .lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
-            ForEach(rows(score)) { row in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(row.name) · \(Int((row.weight * 100).rounded())) %").font(.subheadline.weight(.semibold))
-                        Text("\(row.value) · \(row.basis)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(row.effect).font(.caption.weight(.semibold))
-                        .foregroundStyle(row.contribution > 0.1 ? Color.green : (row.contribution < -0.1 ? Color.orange : Color.secondary))
-                }
-                ProgressView(value: row.weight).tint(.recovery(score.zone))
-            }
-            Text(footnote(score, dashboard)).font(.caption).foregroundStyle(.secondary)
+            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYAxis { AxisMarks(position: .trailing) }
+            .frame(height: 140)
+            Text(Narrative.hrvStatusSentence(latest)).font(.subheadline).foregroundStyle(.secondary)
         }
-    }
-
-    private func footnote(_ score: RecoveryScore, _ dashboard: Dashboard) -> String {
-        var parts: [String] = []
-        if dashboard.phase?.isBetaBlocker == true && score.weights.restingHeartRate < 0.2 {
-            parts.append("Der Ruhepuls ist medikamentös gedeckelt und zählt deshalb wenig.")
-        }
-        if let deviation = score.temperatureDeviation, score.temperaturePenalty > 0 {
-            parts.append("Hauttemperatur \(Format.signed(deviation)) °C – senkt die Recovery.")
-        } else {
-            parts.append("Hauttemperatur unauffällig.")
-        }
-        return parts.joined(separator: " ")
     }
 
     private func history(_ dashboard: Dashboard) -> some View {
@@ -200,7 +155,6 @@ struct RecoveryDetailView: View {
 
     /// Values that don't feed the score.
     private func moreValues(_ dashboard: Dashboard) -> some View {
-        let night = dashboard.night?.recovery
         let walking = model.dayVitals[.walkingHeartRate]
         let recovery = model.dayVitals[.heartRateRecovery]
         return VStack(alignment: .leading, spacing: 8) {
@@ -210,8 +164,6 @@ struct RecoveryDetailView: View {
                            detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
                            detail: walking?.baseline.map { "Basis \(Int($0.rounded())) bpm" })
-                MetricTile(title: "Hauttemperatur", value: night?.temperatureDeviation.map { "\(Format.signed($0)) °C" } ?? "–",
-                           detail: "Abweichung zur Basis", color: abs(night?.temperatureDeviation ?? 0) > 0.5 ? .red : .primary)
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
                            detail: "TRIMP \(Int(dashboard.strain.trimp.rounded()))")
             }

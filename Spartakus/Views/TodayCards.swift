@@ -381,97 +381,189 @@ struct StrainTargetCard: View {
     }
 }
 
-// MARK: Recovery breakdown
+// MARK: Recovery contributors
 
-struct RecoveryBreakdownCard: View {
+extension Color {
+    static func level(_ level: ContributorLevel) -> Color {
+        switch level {
+        case .optimal: .green
+        case .good: .teal
+        case .fair: .yellow
+        case .payAttention: .harm
+        }
+    }
+
+    static let vitalsBand = Color(light: 0xD6E8FB, dark: 0x1D3A5C)
+    static let vitalsDot = Color(light: 0x2B7FD0, dark: 0x6FB6FF)
+}
+
+/// One contributor: name, value, level and a 0–100 bar.
+struct ContributorRow: View {
+    let score: RecoveryContributorScore
+    var detailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Narrative.contributorName(score.contributor)).font(.subheadline.weight(.semibold))
+                    if detailed {
+                        Text([Narrative.contributorReference(score), "zählt \(Int((score.weight * 100).rounded())) %"].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.level(score.level))
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.fill)
+                    Capsule().fill(Color.level(score.level)).frame(width: max(4, proxy.size.width * score.score / 100))
+                }
+            }
+            .frame(height: 5)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The contributors of the recovery: on Today the three that cost the most, on the detail page all, grouped.
+struct RecoveryContributorsCard: View {
     let score: RecoveryScore
+    let day: LocalDate
+    var compact = false
+
+    var body: some View {
+        Panel {
+            HStack(alignment: .firstTextBaseline) {
+                Text(compact ? "Was heute zählt" : "Beiträge").font(.headline)
+                Spacer()
+                if compact {
+                    NavigationLink(value: RecoveryRoute(day: day)) {
+                        Text("Alle Beiträge").font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+            if let limit = score.limit { limitLine(limit) }
+            if compact {
+                ForEach(score.byDeduction.prefix(3), id: \.contributor) { ContributorRow(score: $0) }
+            } else {
+                ForEach(RecoveryContributor.Group.allCases, id: \.self) { group in
+                    let members = score.contributors.filter { $0.contributor.group == group }
+                    if !members.isEmpty {
+                        Text(Narrative.groupName(group)).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                            .padding(.top, 4)
+                        ForEach(members, id: \.contributor) { ContributorRow(score: $0, detailed: true) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func limitLine(_ limit: RecoveryLimit) -> some View {
+        let text = switch limit {
+        case let .acute(contributor, cap):
+            "\(Narrative.contributorName(contributor)) deutlich auffällig: höchstens \(Int(cap.rounded())) statt \(Int(score.uncappedValue.rounded()))."
+        case let .vitals(count, cap):
+            "\(count) Vitalwerte außerhalb deines Bereichs: höchstens \(Int(cap.rounded())) statt \(Int(score.uncappedValue.rounded()))."
+        }
+        return Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.footnote).foregroundStyle(Color.harmText)
+    }
+}
+
+// MARK: Night vitals
+
+extension NightVital {
+    var symbol: String {
+        switch self {
+        case .heartRate: "heart.fill"
+        case .respiratoryRate: "lungs.fill"
+        case .temperature: "thermometer.medium"
+        case .oxygenSaturation: "drop.fill"
+        case .hrv: "waveform.path.ecg"
+        }
+    }
+}
+
+/// Apple's vitals band: the blue band is the personal normal range, one dot per vital at its deviation.
+struct VitalsBand: View {
+    let vitals: NightVitals
+    var bandZ = ReadinessConfig().vitalBandZ
+
+    var body: some View {
+        VStack(spacing: 6) {
+            GeometryReader { proxy in
+                let column = proxy.size.width / Double(NightVital.allCases.count)
+                let half = proxy.size.height / 2
+                let bandHeight = proxy.size.height * bandZ / 3
+                ZStack(alignment: .topLeading) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.fill.opacity(0.6))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.vitalsBand)
+                        .frame(height: bandHeight)
+                        .offset(y: half - bandHeight / 2)
+                    ForEach(Array(NightVital.allCases.enumerated()), id: \.element) { index, vital in
+                        if let reading = vitals.readings[vital], let z = reading.z {
+                            Circle()
+                                .strokeBorder(reading.isHarmful ? Color.harm : Color.vitalsDot, lineWidth: 3.5)
+                                .background(Circle().fill(Color.cardFill))
+                                .frame(width: 14, height: 14)
+                                .position(x: column * (Double(index) + 0.5), y: half - z / 3 * (half - 7))
+                        }
+                    }
+                }
+            }
+            .frame(height: 54)
+            HStack(spacing: 0) {
+                ForEach(NightVital.allCases, id: \.self) { vital in
+                    let reading = vitals.readings[vital]
+                    Image(systemName: vital.symbol)
+                        .font(.caption)
+                        .foregroundStyle(reading?.isHarmful == true ? Color.harm : Color.vitalsDot)
+                        .opacity(reading?.z == nil ? 0.3 : 1)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .accessibilityLabel(Narrative.vitalsSentence(vitals))
+    }
+}
+
+struct NightVitalsCard: View {
+    let vitals: NightVitals
     let night: NightlyRecovery?
     var compact = false
 
     var body: some View {
-        let breakdown = score.breakdown
         Panel {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Woraus die Recovery besteht").font(.headline)
-                Spacer()
-                Group {
-                    if compact {
-                        Text("Normal 50 → ") + Text("\(breakdown.total)").foregroundStyle(Color.primary).bold()
-                    } else {
-                        Text("\(breakdown.total) %")
+            HStack(alignment: .center, spacing: 16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Nachtvitalzeichen").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(Narrative.vitalsStatus(vitals)).font(.title3.bold())
+                        .foregroundStyle(vitals.status == .normal ? Color.primary : Color.harmText)
+                    if let night {
+                        Text("\(Format.clock(night.sleepStart))–\(Format.clock(night.sleepEnd))").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                .font(.subheadline.weight(.semibold)).fontDesign(.rounded).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                VitalsBand(vitals: vitals).frame(maxWidth: compact ? 170 : 220)
             }
-            if !compact { Text(Narrative.breakdownSentence(breakdown)).font(.subheadline).foregroundStyle(.secondary) }
-            // The first column takes what its labels need; the bars get the rest.
-            let scale = Double(max(20, breakdown.parts.map { abs($0.points) }.max() ?? 0))
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(breakdown.parts, id: \.component) { part in
-                    row(part, scale: scale)
-                }
-                GridRow {
-                    Color.clear.frame(width: 1, height: 1)
-                    if compact { Color.clear.frame(width: 1, height: 1) }
+            if !compact {
+                Text(Narrative.vitalsSentence(vitals)).font(.subheadline).foregroundStyle(.secondary)
+                ForEach(NightVital.allCases, id: \.self) { vital in
+                    Divider()
                     HStack {
-                        Text("← schlechter")
-                        Spacer(minLength: 4)
-                        Text("Normal").fontWeight(.semibold)
-                        Spacer(minLength: 4)
-                        Text("besser →")
+                        Label(Narrative.vitalName(vital), systemImage: vital.symbol)
+                            .foregroundStyle(vitals.readings[vital]?.isHarmful == true ? Color.harmText : Color.vitalsDot)
+                        Spacer()
+                        Text(vitals.readings[vital].map(Narrative.vitalValue) ?? "–").monospacedDigit()
                     }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    Color.clear.frame(width: 1, height: 1)
+                    .font(.subheadline)
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             }
         }
-    }
-
-    private func value(_ component: RecoveryComponent) -> String {
-        switch component {
-        case .hrv: night?.hrv.map { "\(Int($0.rounded())) ms" } ?? "–"
-        case .restingHeartRate: night?.lowestHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–"
-        case .sleep: night.map { "\(Format.hm($0.sleepDuration / 3600)) h" } ?? "–"
-        case .temperature: score.temperatureDeviation.map { "\(Format.signed($0)) °C" } ?? "–"
-        }
-    }
-
-    private func row(_ part: RecoveryBreakdown.Part, scale: Double) -> some View {
-        let good = part.points >= 0
-        let detail = compact || part.weight == nil ? value(part.component) : "\(value(part.component)) · Gewicht \(Int((part.weight! * 100).rounded())) %"
-        return GridRow(alignment: .center) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(Narrative.componentName(part.component)).font(.subheadline.weight(.semibold))
-                if !compact { Text(detail).font(.caption).foregroundStyle(.secondary) }
-            }
-            .lineLimit(1)
-            .fixedSize()
-            if compact { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
-            GeometryReader { proxy in
-                let half = proxy.size.width / 2
-                let width = half * min(1, abs(Double(part.points)) / scale)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.fill)
-                    Capsule().fill(good ? Color.help : Color.harm)
-                        .frame(width: max(width, part.points == 0 ? 0 : 4))
-                        .offset(x: good ? half : half - width)
-                    Rectangle().fill(.tertiary).frame(width: 1.5, height: 18).offset(x: half - 0.75)
-                }
-                .frame(height: 10)
-                .frame(maxHeight: .infinity)
-            }
-            .frame(minWidth: 60, maxWidth: .infinity)
-            .frame(height: 18)
-            Text(part.points == 0 ? "0" : (good ? "+\(part.points)" : "−\(-part.points)"))
-                .font(.system(.body, design: .rounded).weight(.bold)).monospacedDigit()
-                .foregroundStyle(good ? Color.helpText : Color.harmText)
-                .fixedSize()
-                .gridColumnAlignment(.trailing)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 

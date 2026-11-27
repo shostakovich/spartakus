@@ -218,17 +218,36 @@ sitting and sleep don't accumulate. A sample holds until the next one, at most 1
 uses the same formula over the workout window. Days are local calendar days; workouts belong to the day they
 start in (in their own time zone if known).
 
-**Recovery (0–100 %).** Against a rolling 60-day baseline (nights before today):
+**Recovery (0–100).** A weighted mean of contributor scores, like Oura's readiness (`RecoveryCalculator`,
+constants in `ReadinessConfig`, not persisted; `DECISIONS.md`, 4). Baselines are the 60 nights before, same
+medication segment, robust (median and 1.4826 · MAD with a floor). Each contributor scores 0–100 with the levels
+Optimal ≥ 85, Gut ≥ 70, Mäßig ≥ 60, Achtung < 60:
 
-- HRV: z-score of ln(HRV) – positive is good. Only compared with nights of the same metric (Oura rMSSD vs.
-  HealthKit SDNN are never mixed).
-- Resting HR: z-score, inverted.
-- Sleep: (hours slept − need) / 1 h, clamped to [−3, +1].
-- Temperature: deviation beyond ±0.3 °C subtracts 2 z per °C.
+| Contributor | Input | Weight |
+|---|---|---|
+| HRV-Status | mean ln(HRV) of the last 7 nights (≥ 3) against baseline ± 0.5 SD (Plews, Garmin's HRV status) | 0.22 |
+| Ruhepuls | lowest HR, SD at least max(1.5 bpm, 3 %) | 0.20 |
+| Schlaf letzte Nacht | slept − dynamic need of that night | 0.14 |
+| Schlafbalance | debt after the night (14 nights) | 0.10 |
+| HRV letzte Nacht | ln(HRV) of the night | 0.08 |
+| Körpertemperatur | \|deviation\| beyond 0.3 °C | 0.08 |
+| Aktivität vom Vortag | yesterday's strain − mean of the 28 days before | 0.06 |
+| Schlafzeitenkonstanz | mean minutes off the usual sleep start and wake time, 7 nights | 0.05 |
+| Aktivitätsbalance | ACWR of yesterday | 0.04 |
+| Atemfrequenz | breaths/min while asleep | 0.03 |
+| Blutsauerstoff | SpO₂ while asleep, only band and limit | 0 |
 
-`combined = Σ wᵢ zᵢ / Σ wᵢ − penalty` with weights HRV 0.5, resting HR 0.3, sleep 0.2 (`RecoveryWeights`), then
-`recovery = 100 · Φ(1.5 · combined)`. Green ≥ 67, yellow 34–66, red < 34. With fewer than 14 baseline nights
-the ring shows "Kalibrierung".
+Deviations map through one curve over a "badness" z (0 → 92, 1 → 80, 2 → 60, 3 → 35), so leaving the personal
+band (±2 SD) means Achtung. HRV of one metric is never compared with the other (Oura rMSSD vs. HealthKit SDNN).
+Missing contributors drop out and the rest is normalised; each contributor's deduction `weight · (100 − score)`
+explains the total. An acute limit keeps the mean from averaging alarms away: the total is at most an acute
+score (resting HR, HRV of the night, temperature, breathing, SpO₂) + 35, sleep + 45; two vitals outside their band
+cap it at 69, three at 59. Green ≥ 70, yellow 60–69, red < 60. With fewer than 14 baseline nights the ring shows
+"Kalibrierung".
+
+**Night vitals.** Heart rate, breathing rate, temperature, SpO₂ and HRV of the night, each as a dot in its
+personal band (±2 robust SD; temperature ±0.6 °C), like Apple's vitals. "Auffällig" when one is outside in the
+direction that hurts.
 
 **Sleep need and debt** (`Sleep.swift`, constants in `SleepConfig`, not persisted). Need of a night =
 `sleepNeedHours` + 0.85 min per strain point of the day before + ⅕ of the debt before the night, at most 45 min
@@ -238,15 +257,10 @@ nothing. The payback is left out of the deficits on purpose, so sleeping the ful
 "Nach Plan in N Nächten halbiert" simulates nights that get their full need. Sleep performance (Schlaf ring) is
 slept / need of that night.
 
-**Recovery and the dynamic need** (`DECISIONS.md`, 1). The sleep component compares with the need of that very
-night, so past recovery values changed once with this update and change again when strain or earlier nights
-change. `MetricsEngine.recoveryHistory` scores every night against its own window in linear time (used by the
-journal analysis).
-
-**Recovery in points** (`RecoveryScore.breakdown`). `recovery − 50` is split across HRV, resting HR and sleep
-(and the temperature penalty, when there is one) in proportion to their weighted z, e.g. 50 + 16 + 4 − 12 = 58.
-The score is `100 · Φ(spread · x)`, so each part gets `(value − 50) · cᵢ / x`; near x = 0 the slope at 50 is used.
-Rounding uses largest remainders so the parts add up to the rounded score.
+**Recovery and the dynamic need** (`DECISIONS.md`, 1). The sleep contributor compares with the need of that very
+night, so past recovery values change when strain or earlier nights change. `MetricsEngine.recoveryHistory`
+builds the inputs (nights, needs, strains, ACWR, sleep times) once and scores every night against its own window
+in linear time (used by the journal analysis).
 
 **Regularity.** Last night's sleep start and wake-up against the medians of the 14 nights before, on an axis of
 minutes since noon of the day before the wake-up (medians work across midnight). At least 3 nights.
@@ -288,11 +302,10 @@ phases form their own segments without medication). Per segment:
   Peaks are cached per day with the daily load; a changed estimate recomputes the whole segment.
 - Resting HR: phase override, else the 30-night median of nights of the same segment.
 - Recovery: the baseline only holds nights of the same segment, so after a change the ring shows
-  *Kalibrierung* until 14 nights are collected. Beta-blocker phases weigh HRV 0.6, sleep 0.3, resting HR 0.1.
+  *Kalibrierung* until 14 nights are collected. Beta-blocker phases weigh resting HR a third.
 - Jump detection: resting HR more than 5 bpm from the median of the 30 nights before, 3 nights in a row, in the
   same direction → banner asking whether the medication changed.
 
-Without a phase everything computes exactly as before (`MedicationTests` checks this against the old algorithm).
 All thresholds are assumptions and live in `MedicationConfig`; they are not persisted.
 
 **Trends.** Monthly medians of resting HR; medians per phase (resting HR, walking HR, HR recovery, HRV of the
@@ -315,7 +328,7 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
   swiped away, and HealthKit data can't be read while the iPhone is locked.
 - Data is not shared between devices (no CloudKit); the Mac only sees Oura data.
 - Heart rate and workouts are imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
-  resting HR, HRV, temperature) are backfilled once for 10 years from Oura and HealthKit (`NightBackfill`,
+  resting HR, HRV, temperature, breathing rate, SpO₂) are backfilled once for 10 years from Oura and HealthKit (`NightBackfill`,
   marked in the importer's anchor), vitals for 3 years. Days before the first heart-rate sample get no load.
   The first sync after the update and the iCloud upload of those days take a while.
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication

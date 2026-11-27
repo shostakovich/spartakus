@@ -286,8 +286,8 @@ actor DataStore: CanonicalStore {
 
     func dashboard(for day: LocalDate, engine: MetricsEngine) throws -> Dashboard {
         let input = try dayInput(day)
-        // Seven nights of history on the recovery page, each with its own baseline.
-        let nights = try nights(from: day.adding(days: -(engine.settings.recovery.baselineDays + 8)), through: day)
+        // Baselines for the HRV status chart (four weeks) and the seven nights on the recovery page.
+        let nights = try nights(from: day.adding(days: -engine.nightHistoryDays), through: day)
         let loads = try dailyLoads().map(\.load).filter { $0.day < day }
         let lastNight = nights.filter { $0.night == day }.max { $0.sleepDuration < $1.sleepDuration }
         let nightHeartRates = try lastNight.map { try heartRates(in: DateInterval(start: $0.sleepStart, end: max($0.sleepStart, $0.sleepEnd))) } ?? []

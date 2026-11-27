@@ -3,75 +3,185 @@ import StrainCore
 
 /// German sentences built from the numbers, in one place.
 enum Narrative {
-    private struct Phrase {
-        let headline: String
-        let nominative: String
-        let accusative: String
-    }
-
-    private static func phrase(_ component: RecoveryComponent, good: Bool) -> Phrase {
-        switch (component, good) {
-        case (.hrv, true): Phrase(headline: "Gute HRV", nominative: "die gute HRV", accusative: "die gute HRV")
-        case (.hrv, false): Phrase(headline: "Niedrige HRV", nominative: "die niedrige HRV", accusative: "die niedrige HRV")
-        case (.restingHeartRate, true): Phrase(headline: "Ruhiger Puls", nominative: "der ruhige Puls", accusative: "den ruhigen Puls")
-        case (.restingHeartRate, false): Phrase(headline: "Erhöhter Ruhepuls", nominative: "der erhöhte Ruhepuls", accusative: "den erhöhten Ruhepuls")
-        case (.sleep, true): Phrase(headline: "Genug Schlaf", nominative: "der lange Schlaf", accusative: "den langen Schlaf")
-        case (.sleep, false): Phrase(headline: "Zu wenig Schlaf", nominative: "der kurze Schlaf", accusative: "den kurzen Schlaf")
-        case (.temperature, _): Phrase(headline: "Erhöhte Temperatur", nominative: "die erhöhte Temperatur", accusative: "die erhöhte Temperatur")
+    private static func phrase(_ contributor: RecoveryContributor, good: Bool) -> String {
+        switch (contributor, good) {
+        case (.hrvBalance, true): "Ausgeglichene HRV"
+        case (.hrvBalance, false): "HRV seit Tagen unter deinem Bereich"
+        case (.restingHeartRate, true): "Ruhiger Puls"
+        case (.restingHeartRate, false): "Erhöhter Ruhepuls"
+        case (.hrvLastNight, true): "Gute HRV"
+        case (.hrvLastNight, false): "Niedrige HRV"
+        case (.temperature, true): "Normale Temperatur"
+        case (.temperature, false): "Abweichende Temperatur"
+        case (.respiratoryRate, true): "Ruhiger Atem"
+        case (.respiratoryRate, false): "Erhöhte Atemfrequenz"
+        case (.oxygenSaturation, true): "Guter Blutsauerstoff"
+        case (.oxygenSaturation, false): "Niedriger Blutsauerstoff"
+        case (.sleep, true): "Genug Schlaf"
+        case (.sleep, false): "Zu wenig Schlaf"
+        case (.sleepBalance, true): "Keine Schlafschuld"
+        case (.sleepBalance, false): "Schlafschuld"
+        case (.sleepRegularity, true): "Regelmäßige Schlafzeiten"
+        case (.sleepRegularity, false): "Unregelmäßige Schlafzeiten"
+        case (.previousDayActivity, true): "Ruhiger Vortag"
+        case (.previousDayActivity, false): "Harter Vortag"
+        case (.activityBalance, true): "Ausgewogene Belastung"
+        case (.activityBalance, false): "Belastung stark gestiegen"
         }
-    }
-
-    private static func strongest(_ breakdown: RecoveryBreakdown) -> (good: [RecoveryBreakdown.Part], bad: [RecoveryBreakdown.Part]) {
-        let good = breakdown.parts.filter { $0.points >= 3 }.sorted { $0.points > $1.points }
-        let bad = breakdown.parts.filter { $0.points <= -3 }.sorted { $0.points < $1.points }
-        return (good, bad)
     }
 
     private static func lowerFirst(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
 
-    /// "Gute HRV, aber zu wenig Schlaf."
+    /// "Ausgeglichene HRV, aber erhöhter Ruhepuls." A limit gets its own sentence.
     static func headline(_ recovery: RecoveryResult) -> String {
         switch recovery {
         case .noData: return "Noch keine Nacht für heute."
         case .calibrating: return "Deine Grundlinie entsteht noch."
         case let .score(score):
-            let (good, bad) = strongest(score.breakdown)
-            if let first = good.first, let worst = bad.first {
-                return "\(phrase(first.component, good: true).headline), aber \(lowerFirst(phrase(worst.component, good: false).headline))."
+            switch score.limit {
+            case .vitals?: return "Mehrere Vitalwerte auffällig – heute Tempo raus."
+            case let .acute(contributor, _)?: return "\(phrase(contributor, good: false)) – heute Tempo raus."
+            case nil: break
             }
-            if !good.isEmpty {
-                return good.prefix(2).map { phrase($0.component, good: true).headline }.enumerated()
-                    .map { $0.offset == 0 ? $0.element : lowerFirst($0.element) }.joined(separator: " und ") + "."
+            // Best: a strong contributor that carries weight; worst: the largest deduction worth mentioning.
+            let best = score.contributors.filter { $0.score >= 85 && $0.weight >= 0.1 }.max { $0.weight < $1.weight }
+            let worst = score.byDeduction.first { $0.deduction >= 3 && $0.score < 85 }
+            switch (best, worst) {
+            case let (best?, worst?):
+                return "\(phrase(best.contributor, good: true)), aber \(lowerFirst(phrase(worst.contributor, good: false)))."
+            case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles im Bereich deiner Basis."
+            case let (nil, worst?): return "\(phrase(worst.contributor, good: false))."
+            default: return "Alles im Bereich deiner Basis."
             }
-            if !bad.isEmpty {
-                return bad.prefix(2).map { phrase($0.component, good: false).headline }.enumerated()
-                    .map { $0.offset == 0 ? $0.element : lowerFirst($0.element) }.joined(separator: " und ") + "."
-            }
-            return "Alles im Bereich deiner Basis."
         }
     }
 
-    /// "Von Normal 50 auf 58: die gute HRV gleicht den kurzen Schlaf aus."
-    static func breakdownSentence(_ breakdown: RecoveryBreakdown) -> String {
-        let (good, bad) = strongest(breakdown)
-        let prefix = "Von Normal \(RecoveryBreakdown.normal) auf \(breakdown.total): "
-        let up = breakdown.total >= RecoveryBreakdown.normal
-        switch (good.first, bad.first) {
-        case let (best?, worst?):
-            let best = phrase(best.component, good: true), worst = phrase(worst.component, good: false)
-            return prefix + (up ? "\(best.nominative) gleicht \(worst.accusative) aus." : "\(worst.nominative) wiegt schwerer als \(best.nominative).")
-        case let (best?, nil): return prefix + "\(phrase(best.component, good: true).nominative) hebt sie."
-        case let (nil, worst?): return prefix + "\(phrase(worst.component, good: false).nominative) drückt sie."
-        default: return prefix + "alles im Normalbereich."
-        }
-    }
-
-    static func componentName(_ component: RecoveryComponent) -> String {
-        switch component {
-        case .hrv: "HRV"
+    static func contributorName(_ contributor: RecoveryContributor) -> String {
+        switch contributor {
+        case .hrvBalance: "HRV-Status"
         case .restingHeartRate: "Ruhepuls"
+        case .hrvLastNight: "HRV letzte Nacht"
+        case .temperature: "Körpertemperatur"
+        case .respiratoryRate: "Atemfrequenz"
+        case .oxygenSaturation: "Blutsauerstoff"
+        case .sleep: "Schlaf letzte Nacht"
+        case .sleepBalance: "Schlafbalance"
+        case .sleepRegularity: "Schlafzeitenkonstanz"
+        case .previousDayActivity: "Aktivität vom Vortag"
+        case .activityBalance: "Aktivitätsbalance"
+        }
+    }
+
+    static func groupName(_ group: RecoveryContributor.Group) -> String {
+        switch group {
+        case .body: "Körper"
         case .sleep: "Schlaf"
+        case .activity: "Aktivität"
+        }
+    }
+
+    static func levelName(_ level: ContributorLevel) -> String {
+        switch level {
+        case .optimal: "Optimal"
+        case .good: "Gut"
+        case .fair: "Mäßig"
+        case .payAttention: "Achtung"
+        }
+    }
+
+    /// The contributor's own value, short: "43 bpm", "7:58 h", "1:00 h Schuld", "±22 min", "Strain 14,2".
+    static func contributorValue(_ score: RecoveryContributorScore) -> String {
+        switch score.contributor {
+        case .hrvBalance, .hrvLastNight: "\(Int(score.value.rounded())) ms"
+        case .restingHeartRate: "\(Int(score.value.rounded())) bpm"
+        case .temperature: "\(Format.minus(Format.signed(score.value, digits: 2))) °C"
+        case .respiratoryRate: "\(Format.number(score.value, digits: 1)) /min"
+        case .oxygenSaturation: "\(Format.number(score.value, digits: 1)) %"
+        case .sleep: "\(Format.hm(score.value)) h"
+        case .sleepBalance: score.value < 5.0 / 60 ? "keine Schuld" : "\(Format.hm(score.value)) h Schuld"
+        case .sleepRegularity: "±\(Int(score.value.rounded())) min"
+        case .previousDayActivity: "Strain \(Format.strain(score.value))"
+        case .activityBalance: "ACWR \(Format.number(score.value, digits: 2))"
+        }
+    }
+
+    /// What the value was compared with: "Basis 41 bpm", "Bedarf 8:05 h", "üblich 9,8".
+    static func contributorReference(_ score: RecoveryContributorScore) -> String? {
+        guard let reference = score.reference else {
+            return switch score.contributor {
+            case .sleepBalance: "letzte 14 Nächte"
+            case .sleepRegularity: "letzte 7 Nächte"
+            case .activityBalance: "7 gegen 28 Tage"
+            default: nil
+            }
+        }
+        return switch score.contributor {
+        case .hrvBalance: "7 Nächte · Basis \(Int(reference.rounded())) ms"
+        case .hrvLastNight: "Basis \(Int(reference.rounded())) ms"
+        case .restingHeartRate: "Basis \(Int(reference.rounded())) bpm"
+        case .temperature: "Abweichung zur Basis"
+        case .respiratoryRate: "Basis \(Format.number(reference, digits: 1)) /min"
+        case .oxygenSaturation: "Basis \(Format.number(reference, digits: 1)) %"
+        case .sleep: "Bedarf \(Format.hm(reference)) h"
+        case .previousDayActivity: "üblich \(Format.strain(reference))"
+        default: nil
+        }
+    }
+
+    static func vitalName(_ vital: NightVital) -> String {
+        switch vital {
+        case .heartRate: "Herzfrequenz"
+        case .respiratoryRate: "Atemfrequenz"
         case .temperature: "Temperatur"
+        case .oxygenSaturation: "Blutsauerstoff"
+        case .hrv: "HRV"
+        }
+    }
+
+    static func vitalValue(_ reading: NightVitalReading) -> String {
+        switch reading.vital {
+        case .heartRate: "\(Int(reading.value.rounded())) bpm"
+        case .respiratoryRate: "\(Format.number(reading.value, digits: 1)) /min"
+        case .temperature: "\(Format.minus(Format.signed(reading.value, digits: 2))) °C"
+        case .oxygenSaturation: "\(Int(reading.value.rounded())) %"
+        case .hrv: "\(Int(reading.value.rounded())) ms"
+        }
+    }
+
+    static func vitalsStatus(_ vitals: NightVitals) -> String {
+        switch vitals.status {
+        case .normal: "Normal"
+        case .single: "1 Wert auffällig"
+        case .unusual: "\(vitals.harmfulCount) Werte auffällig"
+        }
+    }
+
+    static func vitalsSentence(_ vitals: NightVitals) -> String {
+        switch vitals.status {
+        case .normal:
+            return "Alle Messwerte liegen in deinem normalen Bereich."
+        case .single, .unusual:
+            let names = NightVital.allCases.filter { vitals.readings[$0]?.isHarmful == true }.map(vitalName)
+            return "\(ListFormatter.localizedString(byJoining: names)) außerhalb deines Bereichs."
+        }
+    }
+
+    static func hrvStatusName(_ state: HRVStatus.State) -> String {
+        switch state {
+        case .balanced: "Ausgeglichen"
+        case .unbalancedHigh: "Über dem Bereich"
+        case .unbalancedLow: "Unter dem Bereich"
+        case .low: "Niedrig"
+        }
+    }
+
+    static func hrvStatusSentence(_ status: HRVStatus) -> String {
+        let mean = Int(status.meanMs.rounded()), lower = Int(status.lowerMs.rounded()), upper = Int(status.upperMs.rounded())
+        return switch status.state {
+        case .balanced: "Dein 7-Nächte-Schnitt von \(mean) ms liegt in deinem Bereich (\(lower)–\(upper) ms)."
+        case .unbalancedHigh: "Dein 7-Nächte-Schnitt von \(mean) ms liegt über deinem Bereich (\(lower)–\(upper) ms). Kann gute Anpassung sein oder eine Überlastung ankündigen."
+        case .unbalancedLow: "Dein 7-Nächte-Schnitt von \(mean) ms liegt unter deinem Bereich (\(lower)–\(upper) ms). Seit ein paar Tagen ist etwas anders."
+        case .low: "Dein 7-Nächte-Schnitt von \(mean) ms liegt deutlich unter deinem Bereich (\(lower)–\(upper) ms). Mehrere Nächte in Folge – Zeit für Erholung."
         }
     }
 

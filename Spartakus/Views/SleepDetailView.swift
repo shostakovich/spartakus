@@ -256,14 +256,16 @@ struct SleepDetailView: View {
     }
 
     private func recoveryLink(_ score: RecoveryScore, dashboard: Dashboard, sleep: SleepSummary) -> some View {
-        let points = score.breakdown.part(.sleep)?.points ?? 0
-        let title = points < 0 ? "Schlaf kostet \(-points) Recovery-Punkte" : points > 0 ? "Schlaf bringt \(points) Recovery-Punkte" : "Schlaf ändert die Recovery kaum"
+        let sleepParts = score.contributors.filter { $0.contributor.group == .sleep }
+        let points = Int(sleepParts.map(\.deduction).reduce(0, +).rounded())
+        let share = sleepParts.map(\.weight).reduce(0, +)
+        let title = points >= 1 ? "Schlaf kostet \(points) Recovery-Punkte" : "Schlaf kostet die Recovery nichts"
         return NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
             HStack(spacing: 12) {
                 Circle().fill(Color.recovery(score.zone)).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.headline)
-                    Text("\(sleep.sleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((score.weights.sleep * 100).rounded())) %")
+                    Text("\(sleep.sleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((share * 100).rounded())) %")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
