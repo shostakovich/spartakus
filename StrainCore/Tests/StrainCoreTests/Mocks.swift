@@ -49,6 +49,8 @@ final class MockOuraFetching: OuraFetching, @unchecked Sendable {
     var workoutList: [OuraWorkout] = []
     var activities: [OuraDailyActivity] = []
     var heartRates: [OuraHeartRate] = []
+    var spo2: [OuraDailySpO2] = []
+    var spo2Error: (any Error)?
 
     func sleep(from: LocalDate, to: LocalDate) async throws -> [OuraSleep] {
         calls.withValue { $0.append("sleep \(from) \(to)") }
@@ -58,6 +60,12 @@ final class MockOuraFetching: OuraFetching, @unchecked Sendable {
     func dailyReadiness(from: LocalDate, to: LocalDate) async throws -> [OuraDailyReadiness] {
         calls.withValue { $0.append("readiness \(from) \(to)") }
         return readiness
+    }
+
+    func dailySpO2(from: LocalDate, to: LocalDate) async throws -> [OuraDailySpO2] {
+        calls.withValue { $0.append("spo2 \(from) \(to)") }
+        if let spo2Error { throw spo2Error }
+        return spo2
     }
 
     func workouts(from: LocalDate, to: LocalDate) async throws -> [OuraWorkout] {

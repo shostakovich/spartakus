@@ -146,7 +146,7 @@ struct HealthSettingsView: View {
                     Text("Apple Health ist auf diesem Gerät nicht verfügbar.").foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max. Berechtigungen änderst du in der Health-App.")
+                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Atemfrequenz, Blutsauerstoff, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max. Berechtigungen änderst du in der Health-App.")
             }
         }
         .formStyle(.grouped)
@@ -178,7 +178,7 @@ struct OuraSettingsView: View {
                         .disabled(model.settings.ouraClientID.isEmpty)
                 }
             } footer: {
-                Text("Redirect-URI der Oura-App: strain://oauth/oura. Ohne Client-Secret wird der Client-Flow genutzt (Token 30 Tage gültig, danach neu verbinden). Mit Secret: Code-Flow mit PKCE und automatischer Erneuerung.")
+                Text("Redirect-URI der Oura-App: strain://oauth/oura. Ohne Client-Secret wird der Client-Flow genutzt (Token 30 Tage gültig, danach neu verbinden). Mit Secret: Code-Flow mit PKCE und automatischer Erneuerung. Wer vor dem Blutsauerstoff verbunden hat, verbindet einmal neu, damit Oura SpO₂ freigibt.")
             }
         }
         .formStyle(.grouped)

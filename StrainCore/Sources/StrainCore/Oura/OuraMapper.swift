@@ -3,8 +3,10 @@ import Foundation
 public enum OuraMapper {
     static let bundleID = "com.ouraring.api"
 
-    public static func nights(sleeps: [OuraSleep], readiness: [OuraDailyReadiness]) -> [NightlyRecovery] {
+    public static func nights(sleeps: [OuraSleep], readiness: [OuraDailyReadiness], spo2: [OuraDailySpO2] = []) -> [NightlyRecovery] {
         let temperatureByDay = Dictionary(readiness.compactMap { r in r.temperatureDeviation.map { (r.day, $0) } }, uniquingKeysWith: { a, _ in a })
+        let spo2ByDay = Dictionary(spo2.compactMap { s in s.spo2Percentage?.average.map { (s.day, $0) } }.filter { $0.1 > 0 },
+                                   uniquingKeysWith: { a, _ in a })
         let candidates = sleeps.filter { $0.type != "deleted" }
         return Dictionary(grouping: candidates, by: \.day).compactMap { day, sleeps -> NightlyRecovery? in
             let main = sleeps.max { a, b in
@@ -23,6 +25,7 @@ public enum OuraMapper {
                 hrvSeries: (main.hrv?.items ?? []).compactMap { $0 },
                 lowestHeartRate: main.lowestHeartRate, averageHeartRate: main.averageHeartRate,
                 temperatureDeviation: temperatureByDay[day] ?? main.readiness?.temperatureDeviation,
+                respiratoryRate: main.averageBreath.flatMap { $0 > 0 ? $0 : nil }, oxygenSaturation: spo2ByDay[day],
                 sourceBundleID: bundleID
             )
         }

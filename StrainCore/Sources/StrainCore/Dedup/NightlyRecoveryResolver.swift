@@ -50,6 +50,14 @@ public struct NightlyRecoveryResolver: Sendable {
                 merged.temperatureDeviation = value
                 used = true
             }
+            if merged.respiratoryRate == nil, let value = fallback.respiratoryRate {
+                merged.respiratoryRate = value
+                used = true
+            }
+            if merged.oxygenSaturation == nil, let value = fallback.oxygenSaturation {
+                merged.oxygenSaturation = value
+                used = true
+            }
             if merged.timeInBed == nil, let value = fallback.timeInBed {
                 merged.timeInBed = value
                 used = true

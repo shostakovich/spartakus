@@ -67,10 +67,15 @@ public struct SleepSessionBuilder: Sendable {
         self.timeZone = timeZone
     }
 
+    /// `oxygenSaturation` as HealthKit stores it, a fraction (0.97); nights carry percent.
     public func nights(sleep: [RawSleepSample], hrv: [RawQuantitySample], restingHeartRate: [RawQuantitySample],
-                       heartRate: [RawQuantitySample]) -> [NightlyRecovery] {
+                       heartRate: [RawQuantitySample], respiratoryRate: [RawQuantitySample] = [],
+                       oxygenSaturation: [RawQuantitySample] = []) -> [NightlyRecovery] {
         Dictionary(grouping: sleep, by: \.source).flatMap { source, samples in
-            sessions(samples).map { night(for: $0, source: source, hrv: hrv, restingHeartRate: restingHeartRate, heartRate: heartRate) }
+            sessions(samples).map {
+                night(for: $0, source: source, hrv: hrv, restingHeartRate: restingHeartRate, heartRate: heartRate,
+                      respiratoryRate: respiratoryRate, oxygenSaturation: oxygenSaturation)
+            }
         }
         .sorted { ($0.night, $0.ref) < ($1.night, $1.ref) }
     }
@@ -120,7 +125,8 @@ public struct SleepSessionBuilder: Sendable {
     }
 
     private func night(for session: Session, source: HealthKitSourceInfo, hrv: [RawQuantitySample],
-                       restingHeartRate: [RawQuantitySample], heartRate: [RawQuantitySample]) -> NightlyRecovery {
+                       restingHeartRate: [RawQuantitySample], heartRate: [RawQuantitySample],
+                       respiratoryRate: [RawQuantitySample], oxygenSaturation: [RawQuantitySample]) -> NightlyRecovery {
         let day = LocalDate(session.end, in: timeZone)
         let window = DateInterval(start: session.start, end: session.end.addingTimeInterval(1800))
         let inWindow = { (sample: RawQuantitySample) in window.contains(sample.start) }
@@ -128,6 +134,10 @@ public struct SleepSessionBuilder: Sendable {
         let hrvValues = preferSameSource(hrv.filter(inWindow), source).map(\.value)
         let sleepHR = preferSameSource(heartRate.filter(inWindow), source)
         let resting = restingHeartRate.filter { LocalDate($0.start, in: timeZone) == day }.map(\.value).min()
+        func mean(_ samples: [RawQuantitySample]) -> Double? {
+            let values = preferSameSource(samples.filter(inWindow), source).map(\.value).filter { $0 > 0 }
+            return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+        }
 
         return NightlyRecovery(
             ref: SourceRef(source: HealthKitSourceClassifier.classify(source), recordID: "\(source.bundleID)|\(day)"),
@@ -137,6 +147,7 @@ public struct SleepSessionBuilder: Sendable {
             hrvMetric: .sdnn, hrvSeries: hrvValues,
             lowestHeartRate: lowestFiveMinuteAverage(sleepHR) ?? resting,
             averageHeartRate: sleepHR.isEmpty ? nil : sleepHR.map(\.value).reduce(0, +) / Double(sleepHR.count),
+            respiratoryRate: mean(respiratoryRate), oxygenSaturation: mean(oxygenSaturation).map { $0 * 100 },
             sourceBundleID: source.bundleID
         )
     }

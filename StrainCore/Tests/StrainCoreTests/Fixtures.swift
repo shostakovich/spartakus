@@ -27,7 +27,8 @@ enum Fixtures {
 
     static func night(
         _ source: DataSource, _ day: String, hrv: Double? = 50, metric: HRVMetric = .rmssd,
-        lowestHR: Double? = 50, sleepHours: Double = 8, temperature: Double? = nil
+        lowestHR: Double? = 50, sleepHours: Double = 8, temperature: Double? = nil,
+        respiratoryRate: Double? = nil, spo2: Double? = nil
     ) -> NightlyRecovery {
         let night = LocalDate(isoString: day)!
         let end = night.startDate(in: berlin).addingTimeInterval(7 * 3600)
@@ -35,7 +36,8 @@ enum Fixtures {
             ref: SourceRef(source: source, recordID: "\(source.rawValue)-\(day)"), night: night,
             sleepStart: end.addingTimeInterval(-sleepHours * 3600 - 1800), sleepEnd: end,
             sleepDuration: sleepHours * 3600, hrv: hrv, hrvMetric: metric,
-            lowestHeartRate: lowestHR, temperatureDeviation: temperature
+            lowestHeartRate: lowestHR, temperatureDeviation: temperature,
+            respiratoryRate: respiratoryRate, oxygenSaturation: spo2
         )
     }
 }

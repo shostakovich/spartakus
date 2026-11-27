@@ -17,7 +17,7 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         let base: Set<HKObjectType> = [
             HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
-            HKCategoryType(.mindfulSession),
+            HKCategoryType(.mindfulSession), HKQuantityType(.respiratoryRate), HKQuantityType(.oxygenSaturation),
         ]
         return base.union(vitalTypes.map(\.type))
     }
@@ -190,13 +190,17 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         let hrv = try await samples(.quantitySample(type: HKQuantityType(.heartRateVariabilitySDNN), predicate: extended))
         let resting = try await samples(.quantitySample(type: HKQuantityType(.restingHeartRate), predicate: extended))
         let heartRate = try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: sleepWindows(sleep)))
+        let respiratory = try await samples(.quantitySample(type: HKQuantityType(.respiratoryRate), predicate: extended))
+        let oxygen = try await samples(.quantitySample(type: HKQuantityType(.oxygenSaturation), predicate: sleepWindows(sleep)))
 
         let bpm = HKUnit.count().unitDivided(by: .minute())
         return SleepSessionBuilder(timeZone: timeZone).nights(
             sleep: sleep.compactMap(mapSleep),
             hrv: hrv.map { raw($0, unit: .secondUnit(with: .milli)) },
             restingHeartRate: resting.map { raw($0, unit: bpm) },
-            heartRate: heartRate.map { raw($0, unit: bpm) }
+            heartRate: heartRate.map { raw($0, unit: bpm) },
+            respiratoryRate: respiratory.map { raw($0, unit: bpm) },
+            oxygenSaturation: oxygen.map { raw($0, unit: .percent()) }
         )
         .filter { window.contains($0.sleepEnd) }
     }

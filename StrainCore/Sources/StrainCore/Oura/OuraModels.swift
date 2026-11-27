@@ -26,6 +26,7 @@ public struct OuraSleep: Codable, Sendable, Hashable {
     public var averageHrv: Double?
     public var averageHeartRate: Double?
     public var lowestHeartRate: Double?
+    public var averageBreath: Double?
     public var hrv: OuraSample?
     public var readiness: OuraSleepReadiness?
 }
@@ -35,6 +36,16 @@ public struct OuraDailyReadiness: Codable, Sendable, Hashable {
     public var day: String
     public var score: Double?
     public var temperatureDeviation: Double?
+}
+
+public struct OuraDailySpO2: Codable, Sendable, Hashable {
+    public struct Percentage: Codable, Sendable, Hashable {
+        public var average: Double?
+    }
+
+    public var id: String
+    public var day: String
+    public var spo2Percentage: Percentage?
 }
 
 public struct OuraWorkout: Codable, Sendable, Hashable {

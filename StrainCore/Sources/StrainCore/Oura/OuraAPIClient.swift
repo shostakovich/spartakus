@@ -9,6 +9,8 @@ public protocol OuraTokenProviding: Sendable {
 public protocol OuraFetching: Sendable {
     func sleep(from: LocalDate, to: LocalDate) async throws -> [OuraSleep]
     func dailyReadiness(from: LocalDate, to: LocalDate) async throws -> [OuraDailyReadiness]
+    /// Needs the `spo2Daily` scope; tokens from before it was requested get a 401, which must not cost a refresh.
+    func dailySpO2(from: LocalDate, to: LocalDate) async throws -> [OuraDailySpO2]
     func workouts(from: LocalDate, to: LocalDate) async throws -> [OuraWorkout]
     func dailyActivity(from: LocalDate, to: LocalDate) async throws -> [OuraDailyActivity]
     func heartRate(from: Date, to: Date) async throws -> [OuraHeartRate]
@@ -35,6 +37,10 @@ public struct OuraAPIClient: OuraFetching {
         try await collect("daily_readiness", dateRange(from, to))
     }
 
+    public func dailySpO2(from: LocalDate, to: LocalDate) async throws -> [OuraDailySpO2] {
+        try await collect("daily_spo2", dateRange(from, to), retryOnUnauthorized: false)
+    }
+
     public func workouts(from: LocalDate, to: LocalDate) async throws -> [OuraWorkout] {
         try await collect("workout", dateRange(from, to))
     }
@@ -54,22 +60,22 @@ public struct OuraAPIClient: OuraFetching {
         [URLQueryItem(name: "start_date", value: from.description), URLQueryItem(name: "end_date", value: to.description)]
     }
 
-    private func collect<Item: Decodable>(_ path: String, _ query: [URLQueryItem]) async throws -> [Item] {
+    private func collect<Item: Decodable>(_ path: String, _ query: [URLQueryItem], retryOnUnauthorized: Bool = true) async throws -> [Item] {
         var items: [Item] = []
         var nextToken: String?
         repeat {
             var components = URLComponents(url: Self.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
             components.queryItems = query + (nextToken.map { [URLQueryItem(name: "next_token", value: $0)] } ?? [])
-            let page: OuraPage<Item> = try await get(components.url!)
+            let page: OuraPage<Item> = try await get(components.url!, retryOnUnauthorized: retryOnUnauthorized)
             items += page.data
             nextToken = page.nextToken
         } while nextToken != nil
         return items
     }
 
-    private func get<T: Decodable>(_ url: URL) async throws -> T {
+    private func get<T: Decodable>(_ url: URL, retryOnUnauthorized: Bool) async throws -> T {
         var (data, response) = try await http.send(request(url, token: try await tokens.accessToken()))
-        if response.statusCode == 401 {
+        if response.statusCode == 401, retryOnUnauthorized {
             (data, response) = try await http.send(request(url, token: try await tokens.tokenAfterUnauthorized()))
         }
         guard (200..<300).contains(response.statusCode) else {

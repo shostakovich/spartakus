@@ -12,7 +12,7 @@ public struct OuraOAuthConfig: Codable, Sendable, Hashable {
     public var scopes: [String]
 
     public init(clientID: String, clientSecret: String? = nil, redirectURI: String = "strain://oauth/oura",
-                scopes: [String] = ["daily", "heartrate", "workout"]) {
+                scopes: [String] = ["daily", "heartrate", "workout", "spo2Daily"]) {
         self.clientID = clientID
         self.clientSecret = clientSecret
         self.redirectURI = redirectURI

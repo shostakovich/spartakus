@@ -80,13 +80,17 @@ public struct NightlyRecovery: Hashable, Codable, Sendable {
     public var lowestHeartRate: Double?
     public var averageHeartRate: Double?
     public var temperatureDeviation: Double?
+    /// Mean breaths per minute while asleep.
+    public var respiratoryRate: Double?
+    /// Mean blood oxygen while asleep, in percent (0–100).
+    public var oxygenSaturation: Double?
     public var sourceBundleID: String?
 
     public init(
         ref: SourceRef, night: LocalDate, sleepStart: Date, sleepEnd: Date, sleepDuration: TimeInterval,
         timeInBed: TimeInterval? = nil, hrv: Double? = nil, hrvMetric: HRVMetric = .rmssd, hrvSeries: [Double] = [],
         lowestHeartRate: Double? = nil, averageHeartRate: Double? = nil, temperatureDeviation: Double? = nil,
-        sourceBundleID: String? = nil
+        respiratoryRate: Double? = nil, oxygenSaturation: Double? = nil, sourceBundleID: String? = nil
     ) {
         self.ref = ref
         self.night = night
@@ -100,6 +104,8 @@ public struct NightlyRecovery: Hashable, Codable, Sendable {
         self.lowestHeartRate = lowestHeartRate
         self.averageHeartRate = averageHeartRate
         self.temperatureDeviation = temperatureDeviation
+        self.respiratoryRate = respiratoryRate
+        self.oxygenSaturation = oxygenSaturation
         self.sourceBundleID = sourceBundleID
     }
 

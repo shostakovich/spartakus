@@ -38,12 +38,13 @@ public struct OuraImporter: NightBackfilling {
         async let readiness = client.dailyReadiness(from: firstDay, to: lastDay)
         async let workouts = client.workouts(from: firstDay, to: lastDay)
         async let activity = client.dailyActivity(from: firstDay, to: lastDay)
+        async let spo2 = spo2(from: firstDay, to: lastDay)
         let heartRates = try await fetchHeartRate(window)
 
         let batch = ImportBatch(
             workouts: OuraMapper.workouts(try await workouts),
             heartRates: OuraMapper.heartRates(heartRates),
-            nights: OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness),
+            nights: OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness, spo2: await spo2),
             activities: OuraMapper.activities(try await activity),
             replacing: RecordKind.allCases.map { ReplaceScope(sources: [.ouraAPI], kind: $0, interval: window) }
         )
@@ -60,12 +61,19 @@ public struct OuraImporter: NightBackfilling {
                                                   regularHistoryDays: initialHistoryDays, chunkDays: 365) else { return nil }
         async let sleeps = client.sleep(from: range.lowerBound, to: range.upperBound)
         async let readiness = client.dailyReadiness(from: range.lowerBound, to: range.upperBound)
+        async let spo2 = spo2(from: range.lowerBound, to: range.upperBound)
         let interval = NightBackfill.interval(range, in: timeZone)
-        let nights = OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness).filter { interval.contains($0.sleepEnd) }
+        let nights = OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness, spo2: await spo2)
+            .filter { interval.contains($0.sleepEnd) }
         var next = anchor
         NightBackfill.markCovered(&next.tokens, from: range.lowerBound)
         return ImportResult(batch: ImportBatch(nights: nights, replacing: [ReplaceScope(sources: [.ouraAPI], kind: .night, interval: interval)]),
                             anchor: next)
+    }
+
+    /// SpO₂ is optional: without the scope (older connections) or on any error the nights simply lack it.
+    private func spo2(from: LocalDate, to: LocalDate) async -> [OuraDailySpO2] {
+        (try? await client.dailySpO2(from: from, to: to)) ?? []
     }
 
     private func fetchHeartRate(_ window: DateInterval) async throws -> [OuraHeartRate] {
