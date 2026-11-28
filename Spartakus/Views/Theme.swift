@@ -160,15 +160,18 @@ enum Brand {
     #endif
 }
 
-/// Title left, detail right, on one baseline.
+/// Title left, detail right, on one baseline; at accessibility text sizes the detail goes under the title.
 struct PanelHeader: View {
     let title: String
     var detail: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
             Text(title).font(.headline)
-            Spacer()
+            if !stacked { Spacer() }
             if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
         }
     }

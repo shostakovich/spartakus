@@ -75,7 +75,7 @@ struct TrainingLoadView: View {
 
     private func loadCards(_ point: TrainingLoadPoint) -> some View {
         let form = scale.strain(fromTRIMP: point.ctl) - scale.strain(fromTRIMP: point.atl)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+        return TileGrid {
             MetricTile(title: "Fitness", value: strain(point.ctl), detail: "üblicher Tag, 6 Wochen", dot: .reading)
             MetricTile(title: "Ermüdung", value: strain(point.atl), detail: "üblicher Tag, 7 Tage", dot: .secondary)
             MetricTile(title: "Form", value: Format.minus(Format.signed(form)),

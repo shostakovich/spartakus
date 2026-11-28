@@ -25,6 +25,20 @@ extension Color {
     }
 }
 
+/// The grid for `MetricTile`s: as many columns as fit, one column at accessibility text sizes so a value never
+/// breaks between number and unit.
+struct TileGrid<Content: View>: View {
+    var minimum: CGFloat = 150
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : minimum), spacing: 12)], spacing: 12) {
+            content
+        }
+    }
+}
+
 /// A small tile with one value. `dot` is the colour the value has in a chart or ring next to it.
 struct MetricTile: View {
     let title: String

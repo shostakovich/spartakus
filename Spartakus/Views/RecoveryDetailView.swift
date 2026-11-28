@@ -5,6 +5,7 @@ import StrainCore
 /// Contributors, HRV status, night vitals and the last seven nights.
 struct RecoveryDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -38,7 +39,11 @@ struct RecoveryDetailView: View {
     }
 
     private func header(_ dashboard: Dashboard) -> some View {
-        HStack(alignment: .center, spacing: 16) {
+        // At accessibility sizes the words go under the ring instead of into a narrow column beside it.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+        return layout {
             RecoveryRing(recovery: dashboard.recovery).accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline(dashboard.recovery)).font(.title3.bold())
@@ -150,19 +155,19 @@ struct RecoveryDetailView: View {
             Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Nacht").gridColumnAlignment(.leading)
-                    Text("HRV")
-                    Text("Puls")
-                    Text("Schlaf")
+                    Text("HRV ms")
+                    Text("Puls bpm")
+                    Text("Schlaf h")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 Divider()
                 ForEach(dashboard.recentNights, id: \.day) { entry in
                     GridRow {
-                        Text(Format.shortDay(entry.day)).gridColumnAlignment(.leading)
-                        Text(entry.night?.recovery.hrv.map { "\(Int($0.rounded())) ms" } ?? "–")
-                        Text(entry.night?.recovery.lowestHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–")
-                        Text(entry.night.map { Format.duration($0.recovery.sleepDuration) } ?? "–")
+                        Text(Format.shortDay(entry.day)).gridColumnAlignment(.leading).lineLimit(1)
+                        Text(entry.night?.recovery.hrv.map { "\(Int($0.rounded()))" } ?? "–")
+                        Text(entry.night?.recovery.lowestHeartRate.map { "\(Int($0.rounded()))" } ?? "–")
+                        Text(entry.night.map { Format.hm($0.recovery.sleepDuration / 3600) } ?? "–")
                     }
                     .font(.subheadline.monospacedDigit())
                 }
@@ -177,7 +182,7 @@ struct RecoveryDetailView: View {
         let recovery = model.dayVitals[.heartRateRecovery]
         return VStack(alignment: .leading, spacing: 8) {
             Text("Weitere Werte").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+            TileGrid {
                 MetricTile(title: "Erholungspuls", value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
                            detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",

@@ -5,6 +5,7 @@ import StrainCore
 /// Need, debt, regularity and lowest heart rate of the night that ended on the selected day.
 struct SleepDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var explanationOpen = false
 
     var body: some View {
@@ -124,12 +125,28 @@ struct SleepDetailView: View {
     }
 
     private func needRow(_ color: Color, _ title: String, _ detail: String, _ value: String) -> some View {
-        HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10)
-            Text(title)
-            Spacer()
-            Text(detail).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            Text(value).fontWeight(.semibold).fontDesign(.rounded).monospacedDigit().frame(width: 52, alignment: .trailing)
+        let valueText = Text(value).fontWeight(.semibold).fontDesign(.rounded).monospacedDigit()
+        return Group {
+            if typeSize.isAccessibilitySize {
+                // The reason goes under the row instead of shrinking beside it.
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10)
+                        Text(title)
+                        Spacer()
+                        valueText
+                    }
+                    Text(detail).foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 10, height: 10)
+                    Text(title)
+                    Spacer()
+                    Text(detail).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    valueText.frame(width: 52, alignment: .trailing)
+                }
+            }
         }
         .font(.subheadline)
     }
@@ -146,12 +163,12 @@ struct SleepDetailView: View {
                 Text(Narrative.debtPlan(sleep)).font(.subheadline).foregroundStyle(.secondary)
             }
             DebtChart(debt: sleep.debt, height: 170)
-            HStack(spacing: 14) {
+            FlowLayout(spacing: 14, lineSpacing: 4) {
                 LegendDot(color: .harm, text: "zu kurz", square: true)
                 LegendDot(color: .sleep, text: "länger als nötig", square: true)
                 HStack(spacing: 6) { Capsule().fill(Color.primary).frame(width: 14, height: 2); Text("Schuld gesamt") }
             }
-            .font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            .font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -161,12 +178,13 @@ struct SleepDetailView: View {
         Panel {
             PanelHeader(title: "Regelmäßigkeit", detail: "14 Nächte")
             Text(Narrative.regularity(regularity)).font(.subheadline).foregroundStyle(.secondary)
-            HStack(spacing: 10) {
+            let tiles = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+            tiles {
                 timeTile("Eingeschlafen", regularity.start, delta: regularity.startDeltaMinutes)
                 timeTile("Aufgewacht", regularity.end, delta: regularity.endDeltaMinutes, laterIsWorse: false)
             }
             RegularityChart(regularity: regularity)
-            HStack(spacing: 14) {
+            FlowLayout(spacing: 14, lineSpacing: 4) {
                 HStack(spacing: 6) {
                     Rectangle().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [3, 2])).frame(width: 14, height: 0.5)
                     Text("übliche Zeiten")
@@ -269,10 +287,18 @@ struct SleepDetailView: View {
 // MARK: Charts
 
 /// Deficit per night as bars (down = too short) and the running debt as a line.
+/// The nights to label on a day axis: every one, or every third at accessibility sizes, counted back from the last
+/// so the last night always has its label.
+func nightLabels(_ nights: [Date], accessibility: Bool) -> [Date] {
+    let step = accessibility ? 3 : 1
+    return nights.enumerated().filter { (nights.count - 1 - $0.offset) % step == 0 }.map(\.element)
+}
+
 struct DebtChart: View {
     let debt: [SleepDebtNight]
     var height: CGFloat = 150
     var showsAxes = true
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let maxMinutes = max(120, (debt.map { $0.debtHours * 60 } + debt.compactMap { $0.deficitHours.map { $0 * 60 } }).max() ?? 0)
@@ -312,7 +338,7 @@ struct DebtChart: View {
         }
         .chartXAxis {
             if showsAxes {
-                AxisMarks(values: .stride(by: .day)) { value in
+                AxisMarks(values: nightLabels(debt.map(\.night.date), accessibility: typeSize.isAccessibilitySize)) { value in
                     AxisValueLabel {
                         if let date = value.as(Date.self) {
                             let day = LocalDate(date, in: .current)
@@ -342,6 +368,7 @@ struct DebtChart: View {
 struct RegularityChart: View {
     let regularity: SleepRegularity
     var height: CGFloat = 176
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let lower = ((regularity.history.map(\.start).min() ?? 600) / 60).rounded(.down) * 60
@@ -367,7 +394,7 @@ struct RegularityChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day)) { value in
+            AxisMarks(values: nightLabels(regularity.history.map(\.night.date), accessibility: typeSize.isAccessibilitySize)) { value in
                 AxisValueLabel {
                     if let date = value.as(Date.self) {
                         let day = LocalDate(date, in: .current)

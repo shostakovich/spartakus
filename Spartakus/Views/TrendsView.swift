@@ -164,7 +164,7 @@ struct TrendsView: View {
 
     private func tiles(_ trends: TrendSummary) -> some View {
         let estimateVO2 = model.currentPhase?.isBetaBlocker == true && model.settings.metrics.medication.markVO2MaxAsEstimate
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+        return TileGrid {
             MetricTile(title: "Puls beim Gehen", value: trends.recent[.walkingHeartRate].map { "\(Format.number($0)) bpm" } ?? "–",
                        detail: "Robust, braucht kein Workout")
             MetricTile(title: "Erholungspuls", value: trends.recent[.heartRateRecovery].map { "−\(Format.number($0)) bpm" } ?? "–",

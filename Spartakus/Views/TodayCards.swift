@@ -445,10 +445,15 @@ extension Color {
 struct ContributorRow: View {
     let score: RecoveryContributorScore
     var detailed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes value and level go under the name instead of hyphenating it.
+        let line = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline) {
+            line {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(Narrative.contributorName(score.contributor)).font(.subheadline.weight(.semibold))
                     if detailed {
@@ -456,9 +461,11 @@ struct ContributorRow: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 8)
-                Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                    Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
+                }
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -477,12 +484,16 @@ struct RecoveryContributorsCard: View {
     let score: RecoveryScore
     let day: LocalDate
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Panel {
-            HStack(alignment: .firstTextBaseline) {
+            let header = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            header {
                 Text(compact ? "Was heute zählt" : "Beiträge").font(.headline)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if compact {
                     NavigationLink(value: RecoveryRoute(day: day)) {
                         Text("Alle Beiträge").font(.subheadline)
@@ -579,10 +590,15 @@ struct NightVitalsCard: View {
     let vitals: NightVitals
     let night: NightlyRecovery?
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes the band goes under the words, so the title keeps its width.
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         Panel {
-            HStack(alignment: .center, spacing: 16) {
+            row {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Nachtvitalzeichen").font(.headline)
                     Text(Narrative.vitalsStatus(vitals)).font(.title3.bold())
@@ -591,8 +607,8 @@ struct NightVitalsCard: View {
                         Text("\(Format.clock(night.sleepStart))–\(Format.clock(night.sleepEnd))").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 0)
-                VitalsBand(vitals: vitals).frame(maxWidth: compact ? 170 : 220)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                VitalsBand(vitals: vitals).frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : (compact ? 170 : 220))
             }
             if !compact {
                 Text(Narrative.vitalsSentence(vitals)).font(.subheadline).foregroundStyle(.secondary)

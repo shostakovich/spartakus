@@ -5,6 +5,7 @@ import StrainCore
 struct WorkoutDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     let route: WorkoutRoute
 
     @State private var detail: WorkoutDetail?
@@ -51,11 +52,21 @@ struct WorkoutDetailView: View {
     private func lead(_ detail: WorkoutDetail) -> some View {
         let training = detail.summary.training
         return Panel(spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Format.strain(training.strain)).heroNumber(34)
-                Text("Strain").font(.headline).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                Text("Anstrengung \(Int(training.effort.rounded()))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            let effort = Text("Anstrengung \(Int(training.effort.rounded()))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Format.strain(training.strain)).heroNumber(34)
+                    Text("Strain").font(.headline).foregroundStyle(.secondary)
+                    Spacer(minLength: 12)
+                    effort.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(Format.strain(training.strain)).heroNumber(34)
+                        Text("Strain").font(.headline).foregroundStyle(.secondary)
+                    }
+                    effort
+                }
             }
             Text(zoneSentence(detail)).font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -76,7 +87,7 @@ struct WorkoutDetailView: View {
 
     private func tiles(_ detail: WorkoutDetail) -> some View {
         let training = detail.summary.training
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+        return TileGrid(minimum: 140) {
             MetricTile(title: "Dauer", value: Format.duration(training.duration),
                        detail: training.activeDuration.map { "aktiv laut \($0.source.label)" })
             MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
@@ -133,16 +144,22 @@ struct WorkoutDetailView: View {
         return Panel(spacing: 8) {
             Text(cluster.members.count > 1 ? "Aus \(cluster.members.count) Quellen zusammengeführt" : "Quelle").font(.headline)
             ForEach(cluster.members) { member in
-                HStack {
-                    SourceBadge(source: member.source)
-                    if member.ref == cluster.primary.ref {
-                        Text("primär").font(.caption2).foregroundStyle(.secondary)
+                // At accessibility sizes the member stacks and "Trennen" goes under it.
+                let row = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout())
+                row {
+                    HStack {
+                        SourceBadge(source: member.source)
+                        if member.ref == cluster.primary.ref {
+                            Text("primär").font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
                     VStack(alignment: .leading) {
                         Text(member.sport.label).font(.subheadline)
                         Text("\(Format.time(member.start))–\(Format.time(member.end))").font(.caption).foregroundStyle(.secondary)
                     }
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer() }
                     if cluster.members.count > 1 {
                         Button("Trennen") {
                             Task {
@@ -171,31 +188,61 @@ private struct ZoneRow: View {
     let seconds: TimeInterval
     let total: TimeInterval
     let color: Color
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Text(range).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            }
-            .frame(width: 104, alignment: .leading)
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.fill)
-                    if seconds > 0 {
-                        Capsule().fill(color).frame(width: max(8, proxy.size.width * seconds / total))
+        Group {
+            if typeSize.isAccessibilitySize {
+                // Name, range and time on one line, the band full width under it.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(title).font(.subheadline.weight(.semibold))
+                            rangeText
+                        }
+                        Spacer(minLength: 8)
+                        time
                     }
+                    band
+                }
+            } else {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).font(.subheadline.weight(.semibold))
+                        rangeText
+                    }
+                    .frame(width: 104, alignment: .leading)
+                    band
+                    time.frame(width: 60, alignment: .trailing)
                 }
             }
-            .frame(height: 10)
-            Text(seconds > 0 ? Format.duration(seconds) : "–")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(seconds > 0 ? Color.primary : Color.secondary)
-                .frame(width: 60, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title), \(range)")
         .accessibilityValue(seconds > 0 ? Format.duration(seconds) : "keine Zeit")
+    }
+
+    private var rangeText: some View {
+        Text(range).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+    }
+
+    private var time: some View {
+        Text(seconds > 0 ? Format.duration(seconds) : "–")
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(seconds > 0 ? Color.primary : Color.secondary)
+            .fixedSize()
+    }
+
+    private var band: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.fill)
+                if seconds > 0 {
+                    Capsule().fill(color).frame(width: max(8, proxy.size.width * seconds / total))
+                }
+            }
+        }
+        .frame(height: 10)
     }
 }
 

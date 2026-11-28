@@ -282,17 +282,21 @@ struct TrainingView: View {
 
 private struct TrainingRow: View {
     let training: Training
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let stacked = typeSize.isAccessibilitySize
         HStack(spacing: 12) {
             Image(systemName: training.category.symbol).foregroundStyle(Color.strain).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(training.sport.value.label).font(.subheadline.weight(.semibold))
                 Text(training.day.date.formatted(.dateTime.weekday(.abbreviated).day().month(.twoDigits)))
                     .font(.caption).foregroundStyle(.secondary)
+                // At accessibility sizes duration and distance go under the date instead of squeezing the name.
+                if stacked { Text(details).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
             }
             Spacer()
-            Text(details).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            if !stacked { Text(details).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
             VStack(alignment: .trailing, spacing: 0) {
                 Text(Format.strain(training.strain)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
                 Text("Strain").font(.caption2).foregroundStyle(.secondary)
