@@ -99,17 +99,31 @@ struct TrendsView: View {
                 Text("Noch keine Nächte mit Ruhepuls.").foregroundStyle(.secondary).frame(height: 160)
             } else {
                 Chart {
-                    ForEach(bands, id: \.0.id) { phase, lower, upper in
-                        RectangleMark(xStart: .value("Beginn", lower), xEnd: .value("Ende", upper))
-                            .foregroundStyle(Color.medication.opacity(phase.kind == .betaBlocker ? 0.18 : 0.07))
-                    }
                     ForEach(months, id: \.month) { month in
                         LineMark(x: .value("Monat", month.month.date, unit: .month), y: .value("Ruhepuls", month.median))
-                            .foregroundStyle(Color.strain)
+                            .foregroundStyle(Color.reading)
                             .interpolationMethod(.monotone)
                         PointMark(x: .value("Monat", month.month.date, unit: .month), y: .value("Ruhepuls", month.median))
-                            .foregroundStyle(Color.strain)
+                            .foregroundStyle(Color.reading)
                             .symbolSize(18)
+                    }
+                }
+                // Phases are context, not a verdict: hatched in a neutral grey behind the line.
+                .chartBackground { proxy in
+                    GeometryReader { geometry in
+                        if let anchor = proxy.plotFrame {
+                            let plot = geometry[anchor]
+                            ForEach(bands, id: \.0.id) { phase, lower, upper in
+                                if let x0 = proxy.position(forX: lower), let x1 = proxy.position(forX: upper) {
+                                    let left = max(0, x0), right = min(plot.width, x1)
+                                    if right > left {
+                                        PhaseHatch(strong: phase.kind == .betaBlocker)
+                                            .frame(width: right - left, height: plot.height)
+                                            .offset(x: plot.minX + left, y: plot.minY)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 .chartYScale(domain: domain)
@@ -129,7 +143,7 @@ struct TrendsView: View {
 
     private func legend(_ title: String, opacity: Double) -> some View {
         HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(Color.medication.opacity(opacity)).frame(width: 12, height: 10)
+            PhaseHatch(strong: opacity > 0.1).frame(width: 14, height: 10).clipShape(RoundedRectangle(cornerRadius: 2))
             Text(title)
         }
     }
@@ -294,11 +308,11 @@ extension ComparisonGroup {
         return false
     }
 
+    /// Phases in the neutral medication grey, the reference without medication and plain years in ink.
     var swatchColor: Color {
         switch kind {
-        case let .phase(phase): phase.kind == .other ? .teal : .medication
-        case .withoutMedication: .gray
-        case .year: .strain
+        case .phase: .medication
+        case .withoutMedication, .year: .reading
         }
     }
 }
@@ -322,4 +336,15 @@ extension TrendMetric {
     }
 
     var digits: Int { self == .heartRateRecovery ? 1 : 0 }
+}
+
+/// A medication phase behind a chart: a light neutral ground with fine hatching, stronger for a beta blocker.
+struct PhaseHatch: View {
+    var strong = true
+
+    var body: some View {
+        Color.medication.opacity(strong ? 0.08 : 0.04)
+            .overlay(Hatch(color: Color.medication.opacity(strong ? 0.45 : 0.25), spacing: 5, lineWidth: 1))
+            .clipped()
+    }
 }

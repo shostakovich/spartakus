@@ -271,7 +271,6 @@ struct BedtimeCard: View {
 struct NeedBar: View {
     let need: SleepNeed
     var height: CGFloat = 10
-    var gradient = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -279,7 +278,7 @@ struct NeedBar: View {
             let gaps = CGFloat(2 * 2)
             let width = max(0, proxy.size.width - gaps)
             HStack(spacing: 2) {
-                Rectangle().fill(gradient ? AnyShapeStyle(LinearGradient(colors: [.sleepDeep, .sleep], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.sleep))
+                Rectangle().fill(Color.sleep)
                     .frame(width: width * need.baseHours / total)
                 Rectangle().fill(Color.strain).frame(width: max(need.strainHours > 0 ? 6 : 0, width * need.strainHours / total))
                 Rectangle().fill(Color.harm).frame(width: max(need.paybackHours > 0 ? 6 : 0, width * need.paybackHours / total))
@@ -438,8 +437,8 @@ extension Color {
         }
     }
 
-    static let vitalsBand = Color(light: 0xD6E8FB, dark: 0x1D3A5C)
-    static let vitalsDot = Color(light: 0x1F6FB8, dark: 0x6FB6FF)
+    static let vitalsBand = Color.normalRange
+    static let vitalsDot = Color.reading
 }
 
 /// One contributor: name, value, level and a 0–100 bar.
@@ -584,8 +583,8 @@ struct NightVitalsCard: View {
     var body: some View {
         Panel {
             HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Nachtvitalzeichen").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Nachtvitalzeichen").font(.headline)
                     Text(Narrative.vitalsStatus(vitals)).font(.title3.bold())
                         .foregroundStyle(vitals.status == .normal ? Color.primary : Color.harmText)
                     if let night {
@@ -647,7 +646,7 @@ struct WorkoutRow: View {
 
 extension Color {
     static let daylight = Color(light: 0xE89A00, dark: 0xF5B83D)
-    static let daylightTraining = Color(light: 0xF4C95D, dark: 0x9E6B12)
+    static let daylightTraining = Color(light: 0xF4C95D, dark: 0xC99A3E)
 }
 
 /// How the week's bars stack: the watch and all outdoor trainings, each as one layer.
@@ -706,7 +705,7 @@ struct DaylightCard: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(minutes(day.minutes))
-                        .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                        .font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
                     if let goal { goalStatus(day.minutes, goal: goal) }
                 }
                 chart

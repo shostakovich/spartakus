@@ -101,6 +101,8 @@ struct SleepDetailView: View {
 
     // MARK: Need
 
+    /// Why last night needed what it did. The ring above already sets the sleep against the need, and the bedtime
+    /// card draws tonight's need as a band, so this card is the breakdown only.
     private func needCard(_ need: SleepNeed, slept: Double) -> some View {
         Panel {
             HStack(alignment: .firstTextBaseline) {
@@ -109,32 +111,13 @@ struct SleepDetailView: View {
                 Text("\(Format.hm(need.totalHours)) h").font(.subheadline.weight(.semibold)).fontDesign(.rounded).foregroundStyle(.secondary)
             }
             Text(Narrative.sleepVersusNeed(slept: slept, need: need.totalHours)).font(.subheadline).foregroundStyle(.secondary)
-            GeometryReader { proxy in
-                let fraction = min(1, slept / max(0.1, need.totalHours))
-                let width = proxy.size.width
-                ZStack(alignment: .topLeading) {
-                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26).frame(width: width)
-                    Text("geschlafen \(Format.hm(slept))")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
-                        .fixedSize()
-                        .alignmentGuide(.leading) { $0.width / 2 - min(max($0.width / 2, width * fraction), width - $0.width / 2) }
-                    Rectangle().fill(Color.primary).frame(width: 2, height: 34)
-                        .padding(.top, 22)
-                        .alignmentGuide(.leading) { _ in 1 - min(max(1, width * fraction), width - 1) }
-                }
-            }
-            .frame(height: 56)
-            .accessibilityElement()
-            .accessibilityLabel("Geschlafen \(Format.hm(slept)) von \(Format.hm(need.totalHours)) Stunden Bedarf")
             VStack(spacing: 8) {
                 needRow(.sleep, "Basis", "aus Einstellungen", Format.hm(need.baseHours))
                 needRow(.strain, "Strain", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "kein Strain bekannt",
                         Format.signedHM(need.strainHours))
                 needRow(.harm, "Schuld", need.paybackHours < need.debtBeforeHours * 0.2 - 1e-6
-                            ? "höchstens \(Format.hm(need.paybackHours)) pro Nacht (Schuld \(Format.hm(need.debtBeforeHours)))"
-                            : "⅕ der Schuld davor (\(Format.hm(need.debtBeforeHours)))",
+                            ? "höchstens \(Format.hm(need.paybackHours)) je Nacht"
+                            : "⅕ von \(Format.hm(need.debtBeforeHours)) Schuld",
                         Format.signedHM(need.paybackHours))
             }
         }
@@ -321,7 +304,7 @@ struct DebtChart: View {
         .chartYScale(domain: -maxMinutes ... -minMinutes)
         .chartYAxis {
             if showsAxes {
-                AxisMarks(position: .leading, values: [0, -60, -120]) { value in
+                AxisMarks(position: .leading, values: hourMarks(down: maxMinutes)) { value in
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
                     AxisValueLabel { Text(value.as(Int.self).map { $0 == 0 ? "0" : "\(-$0 / 60) h" } ?? "") }
                 }
@@ -345,7 +328,15 @@ struct DebtChart: View {
         .accessibilityElement()
         .accessibilityLabel("Schlafschuld der letzten \(debt.count) Nächte, zuletzt \(Format.hm(debt.last?.debtHours ?? 0)) Stunden")
     }
+
+    /// Whole hours down to the deepest bar or point, every second hour once it gets long; plotted negated.
+    private func hourMarks(down minutes: Double) -> [Int] {
+        let hours = Int((minutes / 60).rounded(.down))
+        let step = hours > 4 ? 2 : 1
+        return stride(from: 0, through: hours, by: step).map { -$0 * 60 }
+    }
 }
+
 
 /// Sleep windows of the last 14 nights against the usual times.
 struct RegularityChart: View {
@@ -402,6 +393,8 @@ struct NightHeartRateChart: View {
         let low = ((points.map(\.bpm).min() ?? 44) - 2).rounded(.down)
         let high = ((points.map(\.bpm).max() ?? 66) + 2).rounded(.up)
         let middle = start.addingTimeInterval(end.timeIntervalSince(start) / 2)
+        // The marker says what the chip beside it says: late is worse, early is how it should be.
+        let marker = nadir.isLate ? Color.harmText : Color.helpText
         Chart {
             RectangleMark(xStart: .value("Beginn", start), xEnd: .value("Mitte", middle), yStart: .value("unten", low), yEnd: .value("oben", high))
                 .foregroundStyle(Color.fill.opacity(0.7))
@@ -415,14 +408,14 @@ struct NightHeartRateChart: View {
             }
             ForEach(points, id: \.time) { point in
                 LineMark(x: .value("Zeit", point.time), y: .value("Puls", point.bpm))
-                    .foregroundStyle(Color.primary.opacity(0.85))
+                    .foregroundStyle(Color.reading.opacity(0.85))
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.monotone)
             }
             RuleMark(x: .value("Tiefpunkt", nadir.time))
-                .foregroundStyle(Color.harmText).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
+                .foregroundStyle(marker).lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 3]))
             PointMark(x: .value("Tiefpunkt", nadir.time), y: .value("Puls", nadir.bpm))
-                .symbol { Circle().strokeBorder(Color.harmText, lineWidth: 2.5).background(Circle().fill(Color.cardFill)).frame(width: 10, height: 10) }
+                .symbol { Circle().strokeBorder(marker, lineWidth: 2.5).background(Circle().fill(Color.cardFill)).frame(width: 10, height: 10) }
         }
         .chartXScale(domain: start...end)
         .chartYScale(domain: low...high)
@@ -436,7 +429,7 @@ struct NightHeartRateChart: View {
             AxisMarks(values: [start, nadir.time, end]) { value in
                 AxisValueLabel {
                     if let date = value.as(Date.self) {
-                        Text(Format.clock(date)).foregroundStyle(date == nadir.time ? Color.harmText : .secondary)
+                        Text(Format.clock(date)).foregroundStyle(date == nadir.time ? marker : .secondary)
                             .fontWeight(date == nadir.time ? .semibold : .regular)
                     }
                 }
@@ -468,7 +461,7 @@ struct SleepSummaryCard: View {
             }
             DebtChart(debt: sleep.debt, height: 70, showsAxes: false)
             HStack {
-                Text("Schlafschuld der letzten 14 Nächte · Linie = gesamt")
+                Text("Schlafschuld, 14 Nächte · Linie: gesamt")
                 Spacer()
                 Text("heute \(Format.hm(sleep.debtHours))")
             }
@@ -476,7 +469,7 @@ struct SleepSummaryCard: View {
             if let regularity = sleep.regularity {
                 HStack(spacing: 10) {
                     time("Eingeschlafen", regularity.start, delta: regularity.startDeltaMinutes)
-                    time("Aufgewacht", regularity.end, delta: regularity.endDeltaMinutes)
+                    time("Aufgewacht", regularity.end, delta: regularity.endDeltaMinutes, laterIsWorse: false)
                 }
             }
         }
@@ -490,18 +483,23 @@ struct SleepSummaryCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func time(_ label: String, _ date: Date, delta: Double) -> some View {
+    /// The same words and colours as the regularity card on the phone: later to bed is worse, waking later is not.
+    private func time(_ label: String, _ date: Date, delta: Double, laterIsWorse: Bool = true) -> some View {
         let text = Narrative.delta(delta)
-        let short = text == "wie üblich" ? text : Format.minus("\(delta > 0 ? "+" : "-")\(Int(abs(delta).rounded())) min")
-        return HStack {
-            Text(label).foregroundStyle(.secondary)
-            Spacer()
-            Text(Format.clock(date)).fontWeight(.semibold).monospacedDigit()
-            Text(short).foregroundStyle(text == "wie üblich" ? Color.secondary : Color.harmText).fontWeight(.semibold)
+        let notable = text != "wie üblich"
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(label).font(.caption).foregroundStyle(.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(Format.clock(date)).font(.subheadline.weight(.semibold)).monospacedDigit()
+                Text(text).font(.footnote.weight(.semibold))
+                    .foregroundStyle(notable && (delta > 0) == laterIsWorse ? Color.harmText : (notable ? Color.helpText : .secondary))
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .font(.subheadline)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Color.fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

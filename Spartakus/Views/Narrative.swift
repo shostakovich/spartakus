@@ -160,7 +160,7 @@ enum Narrative {
         case .sleepBalance: score.value < 5.0 / 60 ? "keine Schuld" : "\(Format.hm(score.value)) h Schuld"
         case .sleepRegularity: "±\(Int(score.value.rounded())) min"
         case .previousDayActivity: "Strain \(Format.strain(score.value))"
-        case .activityBalance: "ACWR \(Format.number(score.value, digits: 2))"
+        case .activityBalance: "Verhältnis \(Format.number(score.value, digits: 2))"
         }
     }
 

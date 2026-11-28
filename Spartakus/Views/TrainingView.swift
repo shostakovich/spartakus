@@ -26,7 +26,6 @@ struct TrainingView: View {
                 } else {
                     cumulativeChart(comparison)
                     barChart(comparison)
-                    tiles(comparison)
                 }
 
                 GoalsSection()
@@ -109,9 +108,16 @@ struct TrainingView: View {
 
     private func cumulativeChart(_ comparison: TrainingComparison) -> some View {
         let previousLabel = period.previousLabel
+        let total = comparison.total(measure)
         return Panel {
-            Text("Aufsummiert bis \(Format.date(model.today, year: false))").font(.headline)
-            Text(totalText(comparison.total(measure), measure: measure)).font(.subheadline).foregroundStyle(.secondary)
+            PanelHeader(title: "\(measure.label) bis \(Format.date(model.today, year: false))", detail: nil)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(measure.format(total.current)).heroNumber(34)
+                if let previous = previousText(total, measure: measure) {
+                    Text(previous).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
             Chart {
                 if let previousLabel {
                     ForEach(Array(comparison.cumulative.previous.enumerated()), id: \.offset) { _, point in
@@ -131,12 +137,16 @@ struct TrainingView: View {
             .chartForegroundStyleScale(domain: [currentLabel] + [previousLabel].compactMap { $0 }, range: [Color.strain, Color.gray])
             .chartXScale(domain: comparison.windows.current.start.date...comparison.windows.current.end.adding(days: 1).date)
             .frame(height: 200)
+            .accessibilityElement()
+            .accessibilityLabel("\(measure.label) aufsummiert, \(currentLabel)\(previousLabel.map { " gegen \($0)" } ?? "")")
+            .accessibilityValue(measure.format(total.current))
         }
     }
 
     private func barChart(_ comparison: TrainingComparison) -> some View {
         let legend = barLegend(comparison)
         return Panel {
+            PanelHeader(title: barTitle, detail: measure.unitLabel)
             Chart {
                 ForEach(comparison.bars) { bar in
                     if let previous = bar.previous, let previousLabel = period.previousLabel {
@@ -146,7 +156,7 @@ struct TrainingView: View {
                     }
                     ForEach(bar.segments, id: \.sport) { segment in
                         BarMark(x: .value("Einheit", barLabel(bar.index, comparison)), y: .value(measure.label, measure.chartValue(segment.value)))
-                            .foregroundStyle(by: .value("Sportart", Self.sportLabel(segment.sport)))
+                            .foregroundStyle(by: .value("Sportart", sportLabel(segment.sport)))
                             .position(by: .value("Zeitraum", "jetzt"))
                     }
                 }
@@ -157,23 +167,39 @@ struct TrainingView: View {
                 AxisMarks(values: axisLabels(comparison)) { _ in AxisValueLabel() }
             }
             .frame(height: 200)
+            .accessibilityElement()
+            .accessibilityLabel("\(measure.label) \(barTitle.lowercased()), nach Sportart")
+            .accessibilityValue(comparison.bars.map { bar in
+                "\(barLabel(bar.index, comparison)) \(measure.format(bar.segments.map(\.value).reduce(0, +)))"
+            }.joined(separator: ", "))
         }
     }
 
-    private static let sportColors: [Color] = [.strain, .orange, .teal, .purple]
+    private var barTitle: String {
+        switch period {
+        case .week, .month: "Je Tag"
+        case .year: "Je Monat"
+        case .allTime: "Je Jahr"
+        }
+    }
 
-    private static func sportLabel(_ sport: ActivityType?) -> String {
-        sport?.label ?? "Sonstige"
+    /// The user's three most frequent sports over all trainings keep their colour on every period and filter;
+    /// everything else is "Andere".
+    private var colouredSports: [ActivityType] {
+        Array(TrainingFilter.options(for: model.trainings).sports.prefix(Color.sportSlots.count))
+    }
+
+    private func sportLabel(_ sport: ActivityType?) -> String {
+        guard let sport, colouredSports.contains(sport) else { return "Andere" }
+        return sport.label
     }
 
     private func barLegend(_ comparison: TrainingComparison) -> [(name: String, color: Color)] {
-        var legend = zip(comparison.sports, Self.sportColors).map { (name: $0.label, color: $1) }
-        if comparison.bars.contains(where: { $0.segments.contains { $0.sport == nil } }) {
-            legend.append((name: Self.sportLabel(nil), color: .pink.opacity(0.6)))
-        }
-        if let previousLabel = period.previousLabel { legend.append((name: previousLabel, color: .gray.opacity(0.5))) }
-        var seen = Set<String>()
-        return legend.filter { seen.insert($0.name).inserted }
+        let shown = Set(comparison.bars.flatMap(\.segments).map { sportLabel($0.sport) })
+        var legend = zip(colouredSports, Color.sportSlots).map { (name: $0.label, color: $1) }.filter { shown.contains($0.name) }
+        if shown.contains("Andere") { legend.append((name: "Andere", color: .sportOther)) }
+        if let previousLabel = period.previousLabel { legend.append((name: previousLabel, color: .previousPeriod)) }
+        return legend
     }
 
     private func barLabel(_ index: Int, _ comparison: TrainingComparison) -> String {
@@ -197,26 +223,11 @@ struct TrainingView: View {
             .map { barLabel($0, comparison) }
     }
 
-    // MARK: Tiles
-
-    private func tiles(_ comparison: TrainingComparison) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            ForEach(TrainingMeasure.allCases, id: \.self) { item in
-                let total = comparison.total(item)
-                Button { measure = item } label: {
-                    MetricTile(title: item.label, value: item.format(total.current), detail: previousText(total, measure: item))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-
-    private func totalText(_ total: MeasureTotal, measure: TrainingMeasure) -> String {
-        [measure.format(total.current), previousText(total, measure: measure)].compactMap { $0 }.joined(separator: " · ")
-    }
+    // MARK: Comparison
 
     private func previousText(_ total: MeasureTotal, measure: TrainingMeasure) -> String? {
         guard let previous = total.previous, let change = total.change, let label = period.previousLabel else { return nil }
+        if previous == 0 { return "\(period.previousPhrase ?? label) nichts" }
         let arrow = switch change {
         case .up: "↑"
         case .down: "↓"
@@ -241,10 +252,13 @@ struct TrainingView: View {
         .buttonStyle(.plain)
     }
 
+    /// The same numbers as on the Trainingsbelastung page: fitness and fatigue in Strain.
     private var loadSummary: String {
         guard let point = model.loadSeries.last else { return "Noch kein Verlauf." }
-        var parts = ["Fitness \(Int(point.ctl.rounded()))", "Ermüdung \(Int(point.atl.rounded()))", "Form \(Format.signed(point.tsb, digits: 0))"]
-        if let goal = model.weeklyGoal { parts.append("Belastungsziel \(Int(goal.load.rounded())) / \(Int(goal.target.rounded()))") }
+        let scale = model.settings.metrics.scale
+        let fitness = scale.strain(fromTRIMP: point.ctl), fatigue = scale.strain(fromTRIMP: point.atl)
+        var parts = ["Fitness \(Format.strain(fitness))", "Ermüdung \(Format.strain(fatigue))", "Form \(Format.minus(Format.signed(fitness - fatigue)))"]
+        if let goal = model.weeklyGoal { parts.append("Belastungsziel \(Int((goal.progress * 100).rounded())) %") }
         return parts.joined(separator: " · ")
     }
 
@@ -279,6 +293,11 @@ private struct TrainingRow: View {
             }
             Spacer()
             Text(details).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(Format.strain(training.strain)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
+                Text("Strain").font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 36, alignment: .trailing)
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(12)
@@ -288,8 +307,7 @@ private struct TrainingRow: View {
 
     private var details: String {
         [Format.duration(training.duration),
-         training.distanceMeters.map { TrainingMeasure.distance.format($0.value) },
-         "\(Int(training.effort.rounded()))"]
+         training.distanceMeters.map { TrainingMeasure.distance.format($0.value) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -301,6 +319,16 @@ extension TrainingPeriod {
         case .month: "Monat"
         case .year: "Jahr"
         case .allTime: "Gesamt"
+        }
+    }
+
+    /// "im Vorjahr", for a sentence.
+    var previousPhrase: String? {
+        switch self {
+        case .week: "in der Vorwoche"
+        case .month: "im Vormonat"
+        case .year: "im Vorjahr"
+        case .allTime: nil
         }
     }
 
@@ -332,6 +360,16 @@ extension TrainingMeasure {
         case .effort, .count: Format.number(value)
         case .energy: "\(Format.number(value)) kcal"
         case .distance: "\(Format.number(value / 1000, digits: value < 100_000 ? 1 : 0)) km"
+        }
+    }
+
+    /// The unit on a chart's axis.
+    var unitLabel: String? {
+        switch self {
+        case .duration: "Stunden"
+        case .distance: "km"
+        case .energy: "kcal"
+        case .effort, .count: nil
         }
     }
 

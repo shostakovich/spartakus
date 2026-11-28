@@ -150,12 +150,13 @@ struct TodayView: View {
             if let target = dashboard.target, let strain = dashboard.strain {
                 StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain)
             }
-            daylight
+            // The day's trainings belong to its Strain: after training they are the news.
+            workouts(dashboard)
             if let score = dashboard.recovery.score {
                 RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
                 NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery, compact: true)
             }
-            workouts(dashboard)
+            daylight
         }
     }
 
@@ -173,8 +174,8 @@ struct TodayView: View {
                 if let target = dashboard.target, let strain = dashboard.strain {
                     StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain, compact: true)
                 }
-                daylight
                 workouts(dashboard)
+                daylight
                 strongestLink
             }
             .frame(maxWidth: .infinity)
@@ -257,7 +258,6 @@ struct TodayView: View {
             }
             .controlSize(.large)
         }
-        .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Color.medication, lineWidth: 2))
     }
 
     /// A lower resting HR most likely means a beta blocker started; a higher one under a beta blocker a pause.

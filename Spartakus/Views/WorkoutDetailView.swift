@@ -14,10 +14,10 @@ struct WorkoutDetailView: View {
     var body: some View {
         ScrollView {
             if let detail {
-                VStack(spacing: 16) {
-                    header(detail)
-                    heartRateChart(detail)
-                    zones(detail)
+                VStack(spacing: 12) {
+                    lead(detail)
+                    tiles(detail)
+                    heartRate(detail)
                     sources(detail)
                 }
                 .padding()
@@ -31,6 +31,9 @@ struct WorkoutDetailView: View {
         }
         .onPage()
         .navigationTitle(detail?.summary.training.sport.value.label ?? "Training")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task { await load() }
         .sheet(isPresented: $showMerge) {
             if let detail {
@@ -44,13 +47,38 @@ struct WorkoutDetailView: View {
         loaded = true
     }
 
-    private func header(_ detail: WorkoutDetail) -> some View {
+    /// What the training did, before any number: Strain first, then where the heart spent the time.
+    private func lead(_ detail: WorkoutDetail) -> some View {
+        let training = detail.summary.training
+        return Panel(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Format.strain(training.strain)).heroNumber(34)
+                Text("Strain").font(.headline).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("Anstrengung \(Int(training.effort.rounded()))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+            Text(zoneSentence(detail)).font(.subheadline).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "9:45–11:45 · überwiegend Zone 3 (1:22 h)."
+    private func zoneSentence(_ detail: WorkoutDetail) -> String {
         let training = detail.summary.training
         let span = "\(Format.time(training.start))–\(Format.time(training.end))"
+        let seconds = detail.summary.strain.secondsInZone
+        guard let main = seconds.filter({ $0.key >= 1 && $0.value > 0 }).max(by: { $0.value < $1.value }) else {
+            return detail.heartRate.isEmpty ? "\(span) · ohne Herzfrequenz, Strain nur geschätzt." : "\(span) · meist unter Zone 1."
+        }
+        return "\(span) · überwiegend Zone \(main.key) (\(Format.duration(main.value)))."
+    }
+
+    private func tiles(_ detail: WorkoutDetail) -> some View {
+        let training = detail.summary.training
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-            MetricTile(title: "Strain", value: Format.strain(training.strain), detail: "TRIMP \(Int(training.effort.rounded()))", dot: .strain)
             MetricTile(title: "Dauer", value: Format.duration(training.duration),
-                       detail: training.activeDuration.map { "\(span) · \($0.source.label)" } ?? span)
+                       detail: training.activeDuration.map { "aktiv laut \($0.source.label)" })
             MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
                        detail: training.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
             if let distance = training.distanceMeters {
@@ -63,45 +91,39 @@ struct WorkoutDetailView: View {
         }
     }
 
-    private func heartRateChart(_ detail: WorkoutDetail) -> some View {
-        Panel(spacing: 8) {
-            Text("Herzfrequenz").font(.headline)
+    /// Heart rate over the zones it ran through, and the time in each zone under it: one card, one palette.
+    private func heartRate(_ detail: WorkoutDetail) -> some View {
+        Panel(spacing: 10) {
+            PanelHeader(title: "Herzfrequenz", detail: "Max-HF \(Int(detail.zones.maxHeartRate.rounded()))")
             if detail.heartRate.isEmpty {
                 Text("Keine Herzfrequenzdaten im Workout-Zeitraum.").foregroundStyle(.secondary)
             } else {
-                Chart(detail.heartRate, id: \.start) { minute in
-                    LineMark(x: .value("Zeit", minute.start), y: .value("bpm", minute.bpm))
-                        .foregroundStyle(Color.red)
-                        .interpolationMethod(.monotone)
-                }
-                .chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 200)
+                WorkoutHeartRateChart(points: detail.heartRate, zones: detail.zones,
+                                      start: detail.summary.training.start, end: detail.summary.training.end)
                 let sources = Set(detail.heartRate.map(\.source))
                 HStack(spacing: 4) {
                     Text("HF-Quelle:").font(.caption2).foregroundStyle(.secondary)
                     ForEach(sources.sorted { $0.rawValue < $1.rawValue }, id: \.self) { SourceBadge(source: $0) }
                 }
             }
+            Divider().padding(.vertical, 2)
+            zoneRows(detail)
         }
     }
 
-    private func zones(_ detail: WorkoutDetail) -> some View {
+    private func zoneRows(_ detail: WorkoutDetail) -> some View {
         let seconds = detail.summary.strain.secondsInZone
         let total = max(1, seconds.values.reduce(0, +))
-        let colors: [Color] = [.gray, .blue, .green, .yellow, .orange, .red]
-        return Panel(spacing: 8) {
-            Text("Herzfrequenzzonen").font(.headline)
+        let below = seconds[0] ?? 0
+        return VStack(spacing: 8) {
             ForEach((1...5).reversed(), id: \.self) { zone in
                 let range = detail.zones.range(of: zone)
-                HStack {
-                    Text("Zone \(zone)").font(.subheadline.monospacedDigit()).frame(width: 64, alignment: .leading)
-                    GeometryReader { geometry in
-                        Capsule().fill(colors[zone]).frame(width: max(2, geometry.size.width * (seconds[zone] ?? 0) / total))
-                    }
-                    .frame(height: 10)
-                    Text(Format.duration(seconds[zone] ?? 0)).font(.caption.monospacedDigit()).frame(width: 64, alignment: .trailing)
-                }
-                .help("\(Int(range.lowerBound))–\(Int(range.upperBound)) bpm")
+                ZoneRow(title: "Zone \(zone)", range: "\(Int(range.lowerBound.rounded()))–\(Int(range.upperBound.rounded())) bpm",
+                        seconds: seconds[zone] ?? 0, total: total, color: .zone(zone))
+            }
+            if below >= 60 {
+                ZoneRow(title: "Darunter", range: "unter \(Int(detail.zones.range(of: 1).lowerBound.rounded())) bpm",
+                        seconds: below, total: total, color: .unsure)
             }
         }
     }
@@ -138,6 +160,88 @@ struct WorkoutDetailView: View {
             Button("Mit anderem Workout zusammenführen …", systemImage: "arrow.triangle.merge") { showMerge = true }
                 .padding(.top, 4)
         }
+    }
+}
+
+/// One zone: its name and range, the time as a band on a track, the time in words. An empty zone shows the
+/// track only.
+private struct ZoneRow: View {
+    let title: String
+    let range: String
+    let seconds: TimeInterval
+    let total: TimeInterval
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(range).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .frame(width: 104, alignment: .leading)
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.fill)
+                    if seconds > 0 {
+                        Capsule().fill(color).frame(width: max(8, proxy.size.width * seconds / total))
+                    }
+                }
+            }
+            .frame(height: 10)
+            Text(seconds > 0 ? Format.duration(seconds) : "–")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(seconds > 0 ? Color.primary : Color.secondary)
+                .frame(width: 60, alignment: .trailing)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title), \(range)")
+        .accessibilityValue(seconds > 0 ? Format.duration(seconds) : "keine Zeit")
+    }
+}
+
+/// The heart rate as ink over the five zones as bands. The scale runs from zone 1 to the max heart rate on every
+/// training, so the same zone has the same height everywhere and a calm ride does not look like a storm.
+struct WorkoutHeartRateChart: View {
+    let points: [HeartRateMinute]
+    let zones: HeartRateZones
+    let start: Date
+    let end: Date
+
+    var body: some View {
+        let values = points.map(\.bpm)
+        let low = (min(zones.range(of: 1).lowerBound, values.min() ?? .infinity) / 5).rounded(.down) * 5
+        let high = (max(zones.maxHeartRate, values.max() ?? 0) / 5).rounded(.up) * 5
+        let first = min(start, points.first?.start ?? start)
+        let last = max(end, points.last?.start ?? end)
+        Chart {
+            ForEach(1...5, id: \.self) { zone in
+                let range = zones.range(of: zone)
+                RectangleMark(xStart: .value("Beginn", first), xEnd: .value("Ende", last),
+                              yStart: .value("unten", range.lowerBound), yEnd: .value("oben", range.upperBound))
+                    .foregroundStyle(Color.zone(zone).opacity(0.22))
+                    .annotation(position: .overlay, alignment: .leading) {
+                        Text("Z\(zone)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
+                    }
+            }
+            ForEach(points, id: \.start) { minute in
+                LineMark(x: .value("Zeit", minute.start), y: .value("bpm", minute.bpm))
+                    .foregroundStyle(Color.reading)
+                    .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.monotone)
+            }
+        }
+        .chartXScale(domain: first...last)
+        .chartYScale(domain: low...high)
+        .chartYAxis {
+            AxisMarks(position: .trailing, values: (1...5).map { zones.range(of: $0).lowerBound } + [zones.maxHeartRate]) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5)).foregroundStyle(Color.cardFill)
+                AxisValueLabel { Text(value.as(Double.self).map { "\(Int($0.rounded()))" } ?? "") }
+            }
+        }
+        .frame(height: 220)
+        .accessibilityElement()
+        .accessibilityLabel("Herzfrequenz im Verlauf des Trainings, vor den Zonen 1 bis 5")
+        .accessibilityValue("Schnitt \(Int((values.reduce(0, +) / Double(max(1, values.count))).rounded())) bpm, höchstens \(Int((values.max() ?? 0).rounded())) bpm")
     }
 }
 
