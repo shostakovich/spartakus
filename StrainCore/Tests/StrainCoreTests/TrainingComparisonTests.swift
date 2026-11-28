@@ -215,9 +215,65 @@ struct TrainingComparisonTests {
 
         let result = comparison(trainings, period: .week, today: "2026-11-28")
 
-        #expect(result.sports == [.cycling, .running, .yoga, .swimming])
-        #expect(result.bars[0].segments.map(\.sport) == [.cycling, .running, .yoga, .swimming, nil])
-        #expect(result.bars[0].segments.last?.value == Double(56 + 55) * 60)
+        #expect(result.sports == [.cycling, .running, .yoga])
+        #expect(result.otherSports == [.swimming, .rowing, .hiking])
+        #expect(result.bars[0].segments.map(\.sport) == [.cycling, .running, .yoga, nil])
+        #expect(result.bars[0].segments.last?.value == Double(57 + 56 + 55) * 60)
+    }
+
+    // MARK: Sport colours
+
+    @Test func paletteTakesTheMostFrequentSportsOverAllTrainings() {
+        let trainings = [training("2026-01-05", .yoga), training("2026-01-06", .yoga), training("2026-01-07", .yoga),
+                         training("2026-02-02", .running), training("2026-02-03", .running),
+                         training("2026-03-02", .cycling, minutes: 120), training("2026-03-03", .swimming, minutes: 30)]
+
+        let palette = SportPalette(trainings: trainings)
+
+        #expect(palette.sports == [.yoga, .running, .cycling])
+        #expect(palette.slot(of: .cycling) == 2)
+        #expect(palette.slot(of: .swimming) == nil)
+    }
+
+    @Test func aSportKeepsItsSlotWhateverThePeriodShows() {
+        // Yoga is the most frequent sport overall, but this week only cycling happened.
+        let trainings = [training("2026-10-05", .yoga), training("2026-10-06", .yoga), training("2026-11-24", .cycling)]
+
+        let result = comparison(trainings, period: .week, today: "2026-11-28")
+
+        #expect(result.sports == [.cycling])
+        #expect(SportPalette(trainings: trainings).slot(of: .cycling) == 1)
+    }
+
+    @Test func equalSportsAreOrderedByTheirKey() {
+        let trainings = [training("2026-11-23", .yoga), training("2026-11-24", .cycling)]
+
+        #expect(SportPalette(trainings: trainings).sports == [.cycling, .yoga])
+    }
+
+    @Test func theGivenPaletteDecidesWhichSportsAreStacked() {
+        // Over all trainings yoga has no slot, though it is the largest sport of this week.
+        let palette = SportPalette(sports: [.cycling, .running, .rowing])
+        let trainings = [training("2026-11-23", .yoga, minutes: 90), training("2026-11-24", .cycling, minutes: 30)]
+
+        let result = TrainingComparison(trainings: trainings, period: .week, measure: .duration, filter: .all,
+                                        today: day("2026-11-28"), palette: palette)
+
+        #expect(result.sports == [.cycling])
+        #expect(result.otherSports == [.yoga])
+        #expect(result.bars[0].segments.map(\.sport) == [nil])
+        #expect(result.bars[1].segments.map(\.sport) == [.cycling])
+    }
+
+    @Test func aFilteredSportOutsideThePaletteIsNamedNotOther() {
+        let trainings = [training("2026-11-23", .cycling), training("2026-11-23", .running), training("2026-11-24", .cycling),
+                         training("2026-11-24", .running), training("2026-11-25", .traditionalStrengthTraining), training("2026-11-26", .yoga)]
+
+        let result = comparison(trainings, period: .week, today: "2026-11-28", filter: .sport(.yoga))
+
+        #expect(result.sports.isEmpty)
+        #expect(result.otherSports == [.yoga])
+        #expect(result.bars.flatMap(\.segments).map(\.sport) == [nil])
     }
 
     // MARK: Filter options

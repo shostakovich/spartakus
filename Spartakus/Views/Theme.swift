@@ -87,6 +87,11 @@ extension Color {
         Color(light: 0xB4782C, dark: 0xB07F3B),
     ]
     static let sportOther = Color.unsure
+
+    /// A sport's colour wherever it appears: its palette slot, or "Andere".
+    static func sport(_ sport: ActivityType, in palette: SportPalette) -> Color {
+        palette.slot(of: sport).flatMap { sportSlots.indices.contains($0) ? sportSlots[$0] : nil } ?? sportOther
+    }
     /// The period compared against: a step lighter than "Andere", and always beside the bar, never in it.
     static let previousPeriod = Color.gray.opacity(0.35)
 

@@ -54,6 +54,32 @@ public enum TrainingFilter: Hashable, Sendable {
     }
 }
 
+/// The sports with a colour of their own: the user's most frequent ones over all trainings (ties: more time, then
+/// key), so a sport keeps its colour on every period, filter and screen. Every other sport shares "Andere".
+public struct SportPalette: Hashable, Sendable {
+    public static let slotCount = 3
+    /// In slot order.
+    public let sports: [ActivityType]
+
+    public init(sports: [ActivityType]) {
+        self.sports = Array(sports.prefix(Self.slotCount))
+    }
+
+    public init(trainings: [Training]) {
+        let bySport = Dictionary(grouping: trainings, by: \.sport.value)
+        let count = bySport.mapValues(\.count)
+        let time = bySport.mapValues { $0.reduce(0) { $0 + $1.duration } }
+        self.init(sports: bySport.keys.sorted {
+            (-count[$0]!, -time[$0]!, $0.rawValue) < (-count[$1]!, -time[$1]!, $1.rawValue)
+        })
+    }
+
+    /// The colour slot of a sport, nil for "Andere".
+    public func slot(of sport: ActivityType) -> Int? {
+        sports.firstIndex(of: sport)
+    }
+}
+
 /// A period from its first day to its last; `through` is the last day that counts for the totals.
 public struct PeriodWindow: Hashable, Sendable {
     public var start: LocalDate
@@ -143,7 +169,7 @@ public struct CumulativePoint: Hashable, Sendable {
     public var value: Double
 }
 
-/// Part of a bar; `sport` nil stands for all sports outside `TrainingComparison.sports`.
+/// Part of a bar; `sport` nil stands for all sports outside `TrainingComparison.sports` (`otherSports`).
 public struct BarSegment: Hashable, Sendable {
     public var sport: ActivityType?
     public var value: Double
@@ -163,26 +189,33 @@ public struct ComparisonBar: Hashable, Sendable, Identifiable {
 
 /// The trainings of the current period against the previous one, for one measure and filter.
 public struct TrainingComparison: Sendable {
-    public static let stackedSports = 4
-
     public let windows: ComparisonWindows
-    /// The sports stacked in the bars, largest first.
+    /// The sports stacked in the bars: those of the palette the period has, in slot order.
     public let sports: [ActivityType]
+    /// The period's sports outside the palette, stacked together, largest first. One alone is named, not "Andere".
+    public let otherSports: [ActivityType]
     public let cumulative: (current: [CumulativePoint], previous: [CumulativePoint])
     public let bars: [ComparisonBar]
     /// The filtered trainings of the current period up to today, newest first.
     public let trainings: [Training]
     private let previousTrainings: [Training]
 
-    public init(trainings all: [Training], period: TrainingPeriod, measure: TrainingMeasure, filter: TrainingFilter, today: LocalDate) {
+    /// `palette` defaults to the one of all trainings, before the filter, so a filter never recolours a sport.
+    public init(
+        trainings all: [Training], period: TrainingPeriod, measure: TrainingMeasure, filter: TrainingFilter, today: LocalDate,
+        palette: SportPalette? = nil
+    ) {
+        let palette = palette ?? SportPalette(trainings: all)
         let filtered = all.filter(filter.includes)
         let windows = period.windows(today: today, firstDay: filtered.map(\.day).min())
         let current = filtered.filter { windows.current.elapsed.contains($0.day) }
         let previousWhole = windows.previous.map { window in filtered.filter { window.whole.contains($0.day) } } ?? []
-        let sports = Self.largestSports(current, measure: measure)
+        let largest = Self.largestSports(current, measure: measure)
+        let sports = palette.sports.filter(largest.contains)
 
         self.windows = windows
         self.sports = sports
+        otherSports = largest.filter { !sports.contains($0) }
         self.trainings = current.sorted { ($0.start, $0.id) > ($1.start, $1.id) }
         previousTrainings = windows.previous.map { window in previousWhole.filter { window.elapsed.contains($0.day) } } ?? []
         cumulative = (
@@ -206,7 +239,6 @@ public struct TrainingComparison: Sendable {
         return totals.keys
             .filter { totals[$0]! > 0 }
             .sorted { (-totals[$0]!, $0.rawValue) < (-totals[$1]!, $1.rawValue) }
-            .prefix(stackedSports).map { $0 }
     }
 
     private static func cumulative(
