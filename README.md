@@ -78,8 +78,16 @@ decoding.
 
 Every source maps to three canonical models in `StrainCore`, each carrying `source` + `sourceRecordID`:
 `Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy, `VitalSample` for
-walking heart rate, heart rate recovery after 1 min and VO₂max, and `MindfulSession` for HealthKit mindful
-minutes, both read from HealthKit for the last 3 years).
+walking heart rate, heart rate recovery after 1 min and VO₂max, `MindfulSession` for HealthKit mindful
+minutes and `DaylightSample` for the Apple Watch's time in daylight, all read from HealthKit for the last 3 years).
+`DaylightCalculator` computes a day's daylight by origin (`DaylightPart`: the watch, each outdoor training) for the
+card on Heute and for daylight goals; it is derived on every device, never stored or synced (see Scores).
+
+Each `Workout` carries its sport as an `ActivityType` key (named after `HKWorkoutActivityType`; Oura and Garmin
+names map onto the same keys, unknown keys are kept) plus optional facts: active duration, GPS track, indoor flag
+and the track's start rounded to two decimals. HealthKit re-reads the workouts of the last sync window because
+routes arrive after the workout. The coarse `category` stays as each source set it and still drives dedup. Terms:
+`GLOSSARY.md`.
 
 | Source | `DataSource` | How it syncs |
 |---|---|---|
@@ -96,8 +104,8 @@ HealthKit sources are classified by `HKSource.bundleIdentifier` and `productType
 
 **Sync stages.** A sync first imports the regular window, recomputes and refreshes the screen, then uploads
 the recently changed days (at most 30 packages). Only after that, `AppModel.runHistoryWork` backfills older
-nights chunk by chunk (`NightBackfill`, newest first; progress lives in each importer's anchor) and uploads the
-remaining packages in portions of 20, newest first. Days still to upload are kept in `UserDefaults`, so an
+nights, then older trainings chunk by chunk (`HistoryBackfill`, newest first; progress lives in each importer's
+anchor) and uploads the remaining packages in portions of 20, newest first. Days still to upload are kept in `UserDefaults`, so an
 interrupted run continues where it stopped. A new sync cancels the history work between two steps and restarts
 it afterwards.
 
@@ -141,10 +149,13 @@ replays the same sequence, and the journal (key `journal`) merged per day: the e
 wins, custom tags merge by id the same way (`Journal.merge`, commutative and idempotent). Every device can write
 the journal, including receivers; SwiftData keeps the local copy (`JournalEntryRecord`, `JournalTagRecord`).
 Auto tags are never synced, each device derives them from its data; only their deselection is part of an entry.
+Goals (key `goals`) merge by id the same way (`GoalSet.merge`); a deleted goal stays as a marker (`isDeleted`) so
+it wins over older edits. SwiftData keeps them in `GoalRecord`.
 Why not CloudKit records: `DECISIONS.md`, 3.
 
-Mindful sessions travel in the day packages as an optional field (`mindful`), left out when empty, so packages
-of days without them keep their hash and older receivers ignore it.
+Mindful sessions and daylight travel in the day packages as optional fields (`mindful`, `daylight`), left out when
+empty, so packages of days without them keep their hash and older receivers ignore them. Days that only gain
+daylight are uploaded without recomputing their load.
 
 Development builds use CloudKit's development environment. Before a TestFlight/App Store build, deploy the
 schema to production in the CloudKit console.
@@ -177,6 +188,27 @@ result).
   Garmin API > Apple Watch > Garmin via Health > Whoop via Health > Oura API > Oura via Health > other Health.
   A saved list gains newly added sources at the end.
 - All members stay linked; the UI shows "Aus N Quellen zusammengeführt".
+
+**Training values** (`TrainingBuilder`): each cluster becomes one `Training` that takes every value from one
+member and remembers which source it came from. Values are never summed or averaged across sources. These rules
+are assumptions until checked against real data:
+
+- *Candidates* for a value: members that have it and last ≥ 90 % as long as the longest member (a late-started
+  recording has too little distance and calories). If none has it, the longest member that has it.
+- *Distance*: candidates with a GPS track first, then priority. An Oura distance without a track counts only for
+  running, walking and hiking; Oura API and Oura via Health are one device, so a track of either counts for both.
+  Indoor distance counts.
+- *Calories*: the candidate with the highest priority. *Duration*: the active duration of the highest-priority
+  member that has one, else the span.
+- *Sport*: the first member by priority whose sport isn't "Workout". *Effort*: TRIMP over the span, as above.
+- *Outdoors*: any track; else the first indoor flag; else the sport's default. *Location*: the first coordinates.
+
+Trainings are cached per day next to the daily loads (`TrainingRecord`) and recomputed by the same triggers.
+
+To check these rules, Einstellungen → Trainingsdaten exportieren writes every training as JSON (`TrainingExport`),
+newest first: the chosen `Training` with each value's source, every member's raw values with `chosenFor` (the values
+taken from it), and `disagreements`, the measures on which members differ by more than 5 % or that only some of
+them have. The file holds health data and goes only where the user saves it; the app sends it nowhere.
 
 **Manual overrides** are stored as an ordered log and replayed on every read, so they survive re-syncs:
 
@@ -323,7 +355,30 @@ most common HRV metric) against the days without medication, or per calendar yea
 Fitness CTL = 42-day EWMA, Fatigue ATL = 7-day EWMA (λ = 1/N), Form TSB = CTL − ATL.
 ACWR = 7-day / 28-day EWMA (λ = 2/(N+1)), shown after 21 days of history:
 < 0.8 low, 0.8–1.3 sweet spot, 1.3–1.5 caution, > 1.5 high.
-Weekly goal = 7 × CTL (at the start of the week) × 1.05, at least 300 TRIMP.
+Load target (Belastungsziel) = 7 × CTL (at the start of the week) × 1.05, at least 300 TRIMP.
+
+**Training comparison** (`TrainingComparison`). The Training tab compares the current week (from Monday), month,
+year or all time up to today with the previous period up to the same day; a day the previous period lacks
+(31 March, 29 February) becomes its last day. All time has no previous period. Measures: duration, effort,
+calories, distance and count, filtered to all trainings, a category or a sport. The cumulative line runs to today,
+the previous one through its whole period. Bars are days (week, month), months (year) or years (all time), stacked
+by the four largest sports plus "Sonstige", with the whole previous unit as a grey bar beside them.
+
+**Goals** (`Goal`, `GoalProgress`). A measure, an optional category or sport, a target in the measure's base unit
+and a recurring period: day, week (from Monday), month or year. Progress counts the trainings of the current
+period up to today; the mark is the even pace (target × elapsed days / days of the period, today included), with
+what is left and the days after today. Day goals also count the days of this week they were reached. Distance
+goals need a category or sport. Daylight goals (`GoalMeasure.daylight`, in minutes) have none; they count each
+day's daylight instead of trainings, and a daily one draws its line on the daylight card. The measure is a string key (`GoalMeasure`), so measures of newer versions survive
+decoding and merging; goals with a measure this version can't compute are kept but not shown.
+
+**Daylight** (`DaylightCalculator`, `SolarCalculator`, decision 7). A day's daylight = the watch's time in daylight
+outside outdoor trainings + per outdoor training the larger of the watch's minutes during it and its minutes
+between sunrise and sunset. Sunrise and sunset follow NOAA's solar calculator (within a minute of published
+times for Berlin), with polar day and night; twilight doesn't count. A training is located at its route's start
+(`TrainingLocator`), else at the nearest training within 90 days that has one, else at a reference point of the
+time zone (`TimeZoneReference`: a city for common zones, otherwise the standard offset's longitude). Watch samples
+reaching into a training count with their share inside it. Indoor trainings never count.
 
 **Target strain.** Recovery sets the base (green 14–18 push, yellow 10–14 hold, red 4–9 recover, calibrating
 8–12). ACWR adjusts it: high → recover (6–10, or 4–8 when red), caution → −2 and no push, low + green → +1.
@@ -334,15 +389,28 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 
 - Background work depends on iOS: it decides when background tasks run, nothing runs after the app was
   swiped away, and HealthKit data can't be read while the iPhone is locked.
-- Data is not shared between devices (no CloudKit); the Mac only sees Oura data.
-- Heart rate and workouts are imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
-  resting HR, HRV, temperature, breathing rate, SpO₂) are backfilled once for 10 years from Oura and HealthKit (`NightBackfill`,
-  marked in the importer's anchor), vitals for 3 years. Days before the first heart-rate sample get no load.
+- Between devices only day packages, metrics settings, overrides, the journal and goals are shared; a receiver
+  imports nothing itself and shows what the source device uploaded.
+- All-day heart rate is imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
+  resting HR, HRV, temperature, breathing rate, SpO₂) are backfilled once for 10 years from Oura and HealthKit
+  (`HistoryBackfill.nights`, marked in the importer's anchor), vitals for 3 years.
+- Trainings are backfilled for 10 years too (`HistoryBackfill.trainings`): first the regular window again without
+  heart rate, so stored trainings get newer facts, then a year per chunk with the heart rate inside each training,
+  condensed to minutes and marked as workout heart rate (`WorkoutHeartRate`). Where all-day heart rate of a source
+  is already stored, its workout heart rate is dropped. All-day heart rate starts at the first sample not marked
+  as workout heart rate; days before it get their trainings with effort, but no day strain, training load, workout
+  peaks for the max HR estimate or journal auto tags (`DerivedDays`); Heute shows their trainings without a day
+  strain or target strain. Old days get day packages like any other.
   The first sync after the update and the iCloud upload of those days take a while.
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication
   phases. Update all devices.
+- Health doesn't tell an app that read access was denied. With routes denied, every HealthKit training looks
+  like one without a track: no member wins the distance for its track, an Oura distance then only counts for
+  running, walking and hiking, outdoors comes from the indoor flag or the sport's default, and the training has
+  no start location of its own.
 - The app icon is empty.
 - The journal analysis is a correlation of the morning after; it says nothing about causes, and with few days the
-  intervals are wide. Heart-rate based values (strain, Tiefpunkt) only exist for the 120 days of heart rate.
+  intervals are wide. Day strain and Tiefpunkt only exist from the first all-day heart rate on; older days only
+  have the effort of their trainings.
 - Not drawn yet: empty and first-run states of the journal, sync errors, a widget for the bedtime. The
   experiment button only remembers that it was tapped.

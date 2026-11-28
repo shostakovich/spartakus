@@ -87,3 +87,16 @@ public struct LocalDate: Hashable, Comparable, Codable, Sendable, CustomStringCo
         return (0...from.days(until: to)).map { from.adding(days: $0) }
     }
 }
+
+extension Array where Element == DateInterval {
+    /// Sorted by start, with overlapping and touching intervals joined.
+    func merged() -> [DateInterval] {
+        sorted { $0.start < $1.start }.reduce(into: []) { result, interval in
+            if let last = result.last, interval.start <= last.end {
+                result[result.count - 1] = DateInterval(start: last.start, end: Swift.max(last.end, interval.end))
+            } else {
+                result.append(interval)
+            }
+        }
+    }
+}

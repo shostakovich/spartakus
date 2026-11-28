@@ -24,12 +24,12 @@ struct WorkoutDetailView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             } else if loaded {
-                ContentUnavailableView("Workout nicht gefunden", systemImage: "questionmark.circle")
+                ContentUnavailableView("Training nicht gefunden", systemImage: "questionmark.circle")
             } else {
                 ProgressView().padding(.top, 60)
             }
         }
-        .navigationTitle(detail?.summary.cluster.primary.category.label ?? "Workout")
+        .navigationTitle(detail?.summary.training.sport.value.label ?? "Training")
         .task { await load() }
         .sheet(isPresented: $showMerge) {
             if let detail {
@@ -44,16 +44,20 @@ struct WorkoutDetailView: View {
     }
 
     private func header(_ detail: WorkoutDetail) -> some View {
-        let workout = detail.summary.cluster.primary
-        let strain = detail.summary.strain
+        let training = detail.summary.training
+        let span = "\(Format.time(training.start))–\(Format.time(training.end))"
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-            MetricTile(title: "Strain", value: Format.strain(strain.strain), detail: "TRIMP \(Int(strain.trimp.rounded()))", color: .strain)
-            MetricTile(title: "Dauer", value: Format.duration(detail.summary.cluster.duration), detail: "\(Format.time(detail.summary.cluster.start))–\(Format.time(detail.summary.cluster.end))")
-            MetricTile(title: "Ø Herzfrequenz", value: strain.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                       detail: strain.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
-            if let kcal = workout.energyKcal {
-                MetricTile(title: "Energie", value: "\(Int(kcal.rounded())) kcal",
-                           detail: workout.distanceMeters.map { ($0 / 1000).formatted(.number.precision(.fractionLength(1))) + " km" })
+            MetricTile(title: "Strain", value: Format.strain(training.strain), detail: "TRIMP \(Int(training.effort.rounded()))", color: .strain)
+            MetricTile(title: "Dauer", value: Format.duration(training.duration),
+                       detail: training.activeDuration.map { "\(span) · \($0.source.label)" } ?? span)
+            MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
+                       detail: training.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
+            if let distance = training.distanceMeters {
+                MetricTile(title: "Distanz", value: (distance.value / 1000).formatted(.number.precision(.fractionLength(1))) + " km",
+                           detail: distance.source.label)
+            }
+            if let energy = training.energyKcal {
+                MetricTile(title: "Energie", value: "\(Int(energy.value.rounded())) kcal", detail: energy.source.label)
             }
         }
     }
@@ -112,7 +116,7 @@ struct WorkoutDetailView: View {
                         Text("primär").font(.caption2).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading) {
-                        Text(member.activityName).font(.subheadline)
+                        Text(member.sport.label).font(.subheadline)
                         Text("\(Format.time(member.start))–\(Format.time(member.end))").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -158,7 +162,7 @@ private struct MergeSheet: View {
                     HStack {
                         Image(systemName: candidate.primary.category.symbol)
                         VStack(alignment: .leading) {
-                            Text(candidate.primary.category.label)
+                            Text(candidate.primary.sport.label)
                             Text("\(Format.time(candidate.start)) · \(Format.duration(candidate.duration))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }

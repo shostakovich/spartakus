@@ -165,7 +165,7 @@ struct RecoveryDetailView: View {
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
                            detail: walking?.baseline.map { "Basis \(Int($0.rounded())) bpm" })
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
-                           detail: "TRIMP \(Int(dashboard.strain.trimp.rounded()))")
+                           detail: dashboard.strain.map { "TRIMP \(Int($0.trimp.rounded()))" })
             }
         }
     }

@@ -29,9 +29,16 @@ final class AppModel {
     /// Resolved nights of the last two months, for the heart-rate settings.
     private(set) var recentNights: [ResolvedNight] = []
     private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
+    /// The seven days through the selected day, oldest first.
+    private(set) var daylightWeek: [DaylightDay] = []
+    /// Daylight minutes per day from the start of last year through today, for daylight goals; refreshed with the trainings.
+    private(set) var daylightByDay: [LocalDate: Double] = [:]
     private(set) var trends: TrendSummary?
+    /// Every cached training, oldest first; refreshed with the trends, and when the Training tab opens with none loaded.
+    private(set) var trainings: [Training] = []
     private(set) var healthNeedsAuthorization = false
     private(set) var journal = Journal()
+    private(set) var goals = GoalSet()
     /// Auto tags and the impact analysis over the whole history; refreshed with the trends.
     private(set) var journalInsights: JournalInsights?
     /// The metrics settings the cached loads were computed with.
@@ -57,6 +64,7 @@ final class AppModel {
         // one full pass fills them in.
         if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
         await refreshJournal()
+        await refreshGoals()
         await sync()
     }
 
@@ -88,10 +96,10 @@ final class AppModel {
 
     // MARK: Sync
 
-    /// Older nights and the rest of the iCloud upload, after the regular sync.
+    /// Older nights and trainings and the rest of the iCloud upload, after the regular sync.
     enum HistoryState: Equatable {
         case pending
-        case loadingNights(reachedBack: LocalDate?)
+        case loading(HistoryBackfill.Kind, reachedBack: LocalDate?)
         case uploading
         case complete
     }
@@ -208,20 +216,22 @@ final class AppModel {
         historyTask = nil
     }
 
-    /// Older nights chunk by chunk (each recomputed and visible in Trends right away), then the remaining
-    /// day packages in portions. Stops between steps when cancelled; the next run continues there.
+    /// Older nights, then older trainings chunk by chunk (each recomputed and visible right away), then the
+    /// remaining day packages in portions. Stops between steps when cancelled; the next run continues there.
     private func runHistoryWork() async -> Bool {
         guard isSource else { return true }
         let coordinator = SyncCoordinator(importers: importers(), store: store)
-        history = .loadingNights(reachedBack: nil)
+        history = .loading(.nights, reachedBack: nil)
         while !Task.isCancelled {
             let step = await coordinator.backfillStep()
             for (id, failure) in step.failures { syncFailures["\(id) (Historie)"] = failure }
             guard step.progressed else { break }
-            history = .loadingNights(reachedBack: step.reachedBack)
-            // The nights also move the resting HR baseline of the 30 days after the chunk.
+            history = .loading(step.kind ?? .nights, reachedBack: step.reachedBack)
+            // Nights also move the resting HR baseline of the 30 days after the chunk.
             var days = step.affectedDays
-            if let newest = step.affectedDays.max() { days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31))) }
+            if step.kind == .nights, let newest = step.affectedDays.max() {
+                days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31)))
+            }
             do { try await store.recomputeLoads(days: days, engine: engine) } catch { errorMessage = error.localizedDescription }
             markForUpload(step.affectedDays)
             await refreshTrends()
@@ -269,6 +279,11 @@ final class AppModel {
             dayVitals = Dictionary(uniqueKeysWithValues: [VitalKind.walkingHeartRate, .heartRateRecovery, .vo2Max].map {
                 ($0, trendCalculator.dayValue($0, vitals: vitals, on: selectedDay))
             })
+            let firstOfWeek = selectedDay.adding(days: -6)
+            let daylight = try await store.daylight(from: firstOfWeek, through: selectedDay)
+            let nearbyTrainings = try await store.trainings(from: firstOfWeek.adding(days: -Self.locatingDays),
+                                                            through: selectedDay.adding(days: Self.locatingDays))
+            daylightWeek = DaylightCalculator().days(endingOn: selectedDay, count: 7, samples: daylight, trainings: nearbyTrainings)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -287,7 +302,45 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        await refreshTrainings()
         await refreshJournal()
+    }
+
+    func refreshTrainings() async {
+        do {
+            trainings = try await store.allTrainings()
+            await refreshDaylightGoals()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Trainings this many days around a day can lend their location to its trainings without one.
+    private static let locatingDays = Int(TrainingLocator.maxDistance / 86_400)
+
+    /// From the first day of last year, the earliest day a goal's previous period can start.
+    private func refreshDaylightGoals() async {
+        let today = today, trainings = trainings
+        let first = LocalDate(year: today.year - 1, month: 1, day: 1)
+        do {
+            let samples = try await store.daylight(from: first, through: today)
+            daylightByDay = await Task.detached(priority: .utility) {
+                let days = DaylightCalculator().days(from: first, through: today, samples: samples, trainings: trainings)
+                return Dictionary(uniqueKeysWithValues: days.map { ($0.day, $0.minutes) })
+            }.value
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The daylight goal per day, which the daylight card on Heute shows as its line.
+    var dailyDaylightGoal: Goal? {
+        goals.active.first { $0.measure == .daylight && $0.period == .day && $0.isValid }
+    }
+
+    /// Written only where the user saves it; the app sends it nowhere.
+    func trainingExport() async throws -> Data {
+        try await store.trainingExport()
     }
 
     // MARK: Journal
@@ -328,6 +381,38 @@ final class AppModel {
             errorMessage = error.localizedDescription
         }
         await refreshJournal()
+    }
+
+    // MARK: Goals
+
+    func refreshGoals() async {
+        do {
+            goals = try await store.goals()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func save(goal: Goal) async {
+        var changed = goal
+        changed.modifiedAt = .now
+        await storeGoals(GoalSet([changed]))
+    }
+
+    func delete(goal: Goal) async {
+        var deleted = goal
+        deleted.isDeleted = true
+        deleted.modifiedAt = .now
+        await storeGoals(GoalSet([deleted]))
+    }
+
+    private func storeGoals(_ change: GoalSet) async {
+        do {
+            goals = try await store.merge(goals: change)
+            cloudSettings.push(goals: goals)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     /// The Alkoholpause experiment is not built yet; the button only remembers that it was asked for.
@@ -384,20 +469,25 @@ final class AppModel {
     // MARK: Dedup overrides
 
     func split(member: SourceRef, from cluster: WorkoutCluster) async {
-        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), day: cluster.localDay(fallback: .current))
+        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), clusters: [cluster])
     }
 
     func merge(_ clusters: [WorkoutCluster]) async {
-        guard let day = clusters.first?.localDay(fallback: .current) else { return }
-        await applyOverride(.merge(clusters.flatMap(\.memberRefs)), day: day)
+        guard !clusters.isEmpty else { return }
+        await applyOverride(.merge(clusters.flatMap(\.memberRefs)), clusters: clusters)
     }
 
-    private func applyOverride(_ override: DedupOverride, day: LocalDate) async {
+    /// The clusters that come out of an override may start on another member, in another time zone.
+    private func applyOverride(_ override: DedupOverride, clusters: [WorkoutCluster]) async {
+        let days = clusters.flatMap { cluster in
+            [cluster.localDay(fallback: .current)] + cluster.members.map { $0.localDay(fallback: .current) }
+        }
         do {
             try await store.addOverride(override)
             cloudSettings.push(overrides: try await store.loggedOverrides())
-            try await store.recomputeLoads(days: [day], engine: engine)
+            try await store.recomputeLoads(days: Set(days.flatMap { [$0.adding(days: -1), $0, $0.adding(days: 1)] }), engine: engine)
             await refresh()
+            await refreshTrainings()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -462,6 +552,12 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        do {
+            goals = try await store.merge(goals: cloudSettings.remoteGoals ?? GoalSet())
+            cloudSettings.push(goals: goals)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
         if changed {
             await recomputeAll()
             await refreshTrends()
@@ -484,6 +580,8 @@ final class AppModel {
         do {
             try await healthKit?.requestAuthorization()
             healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
+            // The trainings history waits for access, so a history finished before must run again.
+            history = .pending
             await sync()
         } catch {
             errorMessage = error.localizedDescription
@@ -507,6 +605,7 @@ final class AppModel {
             if deleteData {
                 try await store.deleteAll(of: .ouraAPI)
                 await recomputeAll()
+                await refreshTrends()
             }
         } catch {
             errorMessage = error.localizedDescription

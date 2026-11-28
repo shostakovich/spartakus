@@ -101,12 +101,12 @@ struct TrainingLoadView: View {
     private func weeklyCard(_ goal: WeeklyLoadGoal) -> some View {
         Card {
             HStack {
-                Text("Wochenziel").font(.headline)
+                Text("Belastungsziel").font(.headline)
                 Spacer()
                 Text("\(Int(goal.load.rounded())) / \(Int(goal.target.rounded())) TRIMP").font(.subheadline.monospacedDigit())
             }
             ProgressView(value: min(goal.progress, 1)).tint(goal.progress > 1.15 ? .orange : .strain)
-            Text("Ziel: 7 × Fitness × \(model.settings.metrics.load.weeklyProgression.formatted()) – progressive Steigerung.")
+            Text("Abgeleitet: 7 × Fitness × \(model.settings.metrics.load.weeklyProgression.formatted()) – progressive Steigerung.")
                 .font(.caption2).foregroundStyle(.secondary)
         }
     }

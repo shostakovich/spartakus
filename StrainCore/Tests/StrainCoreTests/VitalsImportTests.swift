@@ -79,18 +79,18 @@ struct VitalsImportTests {
         let today = LocalDate(year: 2026, month: 11, day: 25)
         let legacy = ["nightsBackfilledFrom": Data("2016-11-27".utf8)]
 
-        let first = NightBackfill.nextChunk(tokens: legacy, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)
+        let first = HistoryBackfill.nights.nextChunk(tokens: legacy, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)
         #expect(first?.upperBound == today.adding(days: -1))
 
         var tokens = legacy
-        NightBackfill.markCovered(&tokens, from: first!.lowerBound)
-        #expect(NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+        HistoryBackfill.nights.markCovered(&tokens, from: first!.lowerBound)
+        #expect(HistoryBackfill.nights.nextChunk(tokens: tokens, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == first!.lowerBound.adding(days: -1))
         let fromV2 = ["nightsBackfilledFrom.v2": Data("2016-11-27".utf8)]
-        #expect(NightBackfill.nextChunk(tokens: fromV2, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+        #expect(HistoryBackfill.nights.nextChunk(tokens: fromV2, today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == today.adding(days: -1))
         // Fresh installs still start behind the regular window.
-        #expect(NightBackfill.nextChunk(tokens: [:], today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+        #expect(HistoryBackfill.nights.nextChunk(tokens: [:], today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == today.adding(days: -121))
     }
 

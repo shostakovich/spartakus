@@ -92,6 +92,17 @@ struct JournalTests {
         #expect(!tagger.isJudgeable(.lateWorkout, DayFacts(day: day, strain: 3)))
     }
 
+    @Test func aDayWithoutADayStrainGetsNoWorkoutTags() {
+        let sleep = Fixtures.date("2016-05-01T23:00:00Z")
+        let old = DayFacts(day: LocalDate(year: 2016, month: 5, day: 1), strain: nil,
+                           workouts: [workout(.strength, "2016-05-01T07:00:00Z", minutes: 40),
+                                      workout(.mobility, "2016-05-01T12:00:00Z", minutes: 30),
+                                      workout(.running, "2016-05-01T20:00:00Z", minutes: 120)],
+                           nextSleepStart: sleep)
+
+        #expect(AutoTagger().matches(old).isEmpty)
+    }
+
     // MARK: Statistics
 
     @Test func tQuantileMatchesTables() {

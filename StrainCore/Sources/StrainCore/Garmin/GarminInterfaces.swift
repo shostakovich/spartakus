@@ -66,10 +66,11 @@ public struct GarminImporter: SourceImporter {
         for activity in try await client.activities(since: since) {
             let ref = SourceRef(source: .garminAPI, recordID: String(activity.activityId))
             batch.workouts.append(Workout(
-                ref: ref, activityName: activity.activityTypeKey, start: activity.startTimeGMT,
-                end: activity.startTimeGMT.addingTimeInterval(activity.durationSeconds),
+                ref: ref, activityName: activity.activityTypeKey, activityType: .fromName(activity.activityTypeKey),
+                start: activity.startTimeGMT, end: activity.startTimeGMT.addingTimeInterval(activity.durationSeconds),
                 timeZoneIdentifier: activity.timeZoneIdentifier, energyKcal: activity.calories,
-                distanceMeters: activity.distanceMeters, sourceBundleID: "com.garmin.connect.api"
+                distanceMeters: activity.distanceMeters, isIndoor: ActivityType.isIndoorName(activity.activityTypeKey),
+                sourceBundleID: "com.garmin.connect.api"
             ))
             let records = try decoder.heartRateRecords(from: try await client.fitFile(activityID: activity.activityId))
             batch.heartRates += records.map {

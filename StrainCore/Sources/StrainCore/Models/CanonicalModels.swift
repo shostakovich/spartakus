@@ -3,30 +3,54 @@ import Foundation
 public struct Workout: Identifiable, Hashable, Codable, Sendable {
     public var ref: SourceRef
     public var activityName: String
+    /// Drives dedup; stays as each source set it even when `activityType` is known.
     public var category: ActivityCategory
+    /// nil in records stored before sports had keys; `sport` falls back to the name then.
+    public var activityType: ActivityType?
     public var start: Date
     public var end: Date
     public var timeZoneIdentifier: String?
     public var energyKcal: Double?
     public var distanceMeters: Double?
+    /// Time the source counted as active, without pauses.
+    public var activeDuration: TimeInterval?
+    /// Whether the recording has a GPS track; nil when unknown.
+    public var hasRoute: Bool?
+    public var isIndoor: Bool?
+    /// Start of the track, rounded to two decimals (about 1 km).
+    public var startLatitude: Double?
+    public var startLongitude: Double?
     public var sourceBundleID: String?
 
     public init(
-        ref: SourceRef, activityName: String, category: ActivityCategory? = nil,
+        ref: SourceRef, activityName: String, category: ActivityCategory? = nil, activityType: ActivityType? = nil,
         start: Date, end: Date, timeZoneIdentifier: String? = nil,
-        energyKcal: Double? = nil, distanceMeters: Double? = nil, sourceBundleID: String? = nil
+        energyKcal: Double? = nil, distanceMeters: Double? = nil, activeDuration: TimeInterval? = nil,
+        hasRoute: Bool? = nil, isIndoor: Bool? = nil, startLatitude: Double? = nil, startLongitude: Double? = nil,
+        sourceBundleID: String? = nil
     ) {
         self.ref = ref
         self.activityName = activityName
         self.category = category ?? .fromName(activityName)
+        self.activityType = activityType
         self.start = start
         self.end = max(end, start)
         self.timeZoneIdentifier = timeZoneIdentifier
         self.energyKcal = energyKcal
         self.distanceMeters = distanceMeters
+        self.activeDuration = activeDuration
+        self.hasRoute = hasRoute
+        self.isIndoor = isIndoor
+        self.startLatitude = startLatitude.map(Self.roundedCoordinate)
+        self.startLongitude = startLongitude.map(Self.roundedCoordinate)
         self.sourceBundleID = sourceBundleID
     }
 
+    private static func roundedCoordinate(_ value: Double) -> Double {
+        (value * 100).rounded() / 100
+    }
+
+    public var sport: ActivityType { activityType ?? .fromName(activityName) }
     public var id: SourceRef { ref }
     public var source: DataSource { ref.source }
     public var duration: TimeInterval { end.timeIntervalSince(start) }
@@ -154,6 +178,28 @@ public struct MindfulSession: Hashable, Codable, Sendable {
 
     public var source: DataSource { ref.source }
     public var minutes: Double { end.timeIntervalSince(start) / 60 }
+}
+
+/// Time in daylight the Apple Watch measured (HealthKit `timeInDaylight`) over one interval.
+public struct DaylightSample: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var start: Date
+    public var end: Date
+    public var minutes: Double
+    /// Local day of the start.
+    public var day: LocalDate
+    public var sourceBundleID: String?
+
+    public init(ref: SourceRef, start: Date, end: Date, minutes: Double, day: LocalDate, sourceBundleID: String? = nil) {
+        self.ref = ref
+        self.start = start
+        self.end = max(end, start)
+        self.minutes = minutes
+        self.day = day
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
 }
 
 public enum VitalKind: String, Codable, Sendable, CaseIterable {

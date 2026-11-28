@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import StrainCore
 
@@ -67,15 +68,22 @@ struct TodayRings: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
     private var strain: some View {
-        let range = dashboard.target.range
-        return titled("Strain") {
-            MetricRing(progress: dashboard.strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
-                       size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
-                number(Format.strain(dashboard.strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+        if let strain = dashboard.strain, let range = dashboard.target?.range {
+            titled("Strain") {
+                MetricRing(progress: strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
+                           size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
+                    number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+                }
             }
+            .accessibilityElement(children: .combine)
+        } else {
+            titled("Strain") {
+                MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) { number("–", caption: "Kein Tagespuls") }
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var sleep: some View {
@@ -276,16 +284,17 @@ struct NeedLegend: View {
 
 struct StrainTargetCard: View {
     let dashboard: Dashboard
+    let target: StrainTarget
+    let strain: Double
     var compact = false
 
     var body: some View {
-        let range = dashboard.target.range
-        let strain = dashboard.strain.strain
+        let range = target.range
         Panel {
             HStack(alignment: .firstTextBaseline) {
                 Text("Ziel-Strain").font(.headline)
                 Spacer()
-                Text(compact ? "\(rangeText(range)) · Vorschlag \(dashboard.target.suggestion.text)" : rangeText(range))
+                Text(compact ? "\(rangeText(range)) · Vorschlag \(target.suggestion.text)" : rangeText(range))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             status(strain: strain, range: range)
@@ -311,9 +320,9 @@ struct StrainTargetCard: View {
     }
 
     private var suggestion: String {
-        switch dashboard.target.suggestion {
+        switch target.suggestion {
         case let .zoneSession(minutes, zone): "Vorschlag: ~\(minutes) min in Zone \(zone)"
-        default: dashboard.target.suggestion.text
+        default: target.suggestion.text
         }
     }
 
@@ -577,17 +586,17 @@ struct WorkoutRow: View {
     let summary: WorkoutSummary
 
     var body: some View {
-        let workout = summary.cluster.primary
+        let training = summary.training
         let sources = summary.cluster.members.count
         HStack(spacing: 12) {
-            Image(systemName: workout.category.symbol)
+            Image(systemName: training.category.symbol)
                 .font(.title3)
                 .foregroundStyle(Color.strainText)
                 .frame(width: 40, height: 40)
                 .background(Color.strain.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(workout.category.label).font(.headline)
-                Text("\(Format.clock(summary.cluster.start)) · \(Format.duration(summary.cluster.duration))\(sources > 1 ? " · aus \(sources) Quellen" : "")")
+                Text(training.sport.value.label).font(.headline)
+                Text("\(Format.clock(training.start)) · \(Format.duration(training.duration))\(sources > 1 ? " · aus \(sources) Quellen" : "")")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()
@@ -599,5 +608,165 @@ struct WorkoutRow: View {
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
         .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+// MARK: Daylight
+
+extension Color {
+    static let daylight = Color(light: 0xE89A00, dark: 0xF5B83D)
+    static let daylightTraining = Color(light: 0xF4C95D, dark: 0x9E6B12)
+}
+
+/// How the week's bars stack: the watch and all outdoor trainings, each as one layer.
+private enum DaylightLayer: CaseIterable {
+    case watch
+    case training
+
+    init(_ origin: DaylightOrigin) {
+        switch origin {
+        case .watch: self = .watch
+        case .training: self = .training
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .watch: "Apple Watch"
+        case .training: "Training im Freien"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .watch: .daylight
+        case .training: .daylightTraining
+        }
+    }
+}
+
+extension DaylightOrigin {
+    /// "Apple Watch", "Radfahren 14:10–15:42".
+    var label: String {
+        switch self {
+        case .watch: "Apple Watch"
+        case let .training(training): "\(training.sport.label) \(Format.time(training.start))–\(Format.time(training.end))"
+        }
+    }
+}
+
+/// The day's daylight against the daily daylight goal, the seven days through it stacked into watch and outdoor
+/// trainings, and where the day's minutes came from.
+struct DaylightCard: View {
+    /// Oldest first; the last one is the day shown.
+    let week: [DaylightDay]
+    /// Minutes per day of the user's daily daylight goal.
+    var goal: Double?
+
+    var body: some View {
+        if let day = week.last {
+            Panel {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("Tageslicht", systemImage: "sun.max.fill").font(.headline)
+                        .labelStyle(DaylightLabelStyle())
+                    Spacer()
+                    if let goal { Text("Ziel \(minutes(goal))").font(.subheadline).foregroundStyle(.secondary) }
+                }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(minutes(day.minutes))
+                        .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                    if let goal { goalStatus(day.minutes, goal: goal) }
+                }
+                chart
+                breakdown(day)
+                Text("Schnitt 7 Tage \(minutes(DaylightCalculator.average(week)))").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func goalStatus(_ value: Double, goal: Double) -> some View {
+        if value >= goal {
+            Label("erreicht", systemImage: "checkmark").font(.subheadline).foregroundStyle(.green)
+        } else {
+            Text("noch \(minutes(goal - value))").font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(week, id: \.day) { day in
+                ForEach(DaylightLayer.allCases, id: \.self) { layer in
+                    let value = minutes(of: layer, on: day)
+                    if value > 0 {
+                        BarMark(x: .value("Tag", Format.weekday(day.day, abbreviated: true)), y: .value("Minuten", value), width: .ratio(0.6))
+                            .foregroundStyle(by: .value("Herkunft", layer.label))
+                            .opacity(day.day == week.last?.day ? 1 : 0.6)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                }
+            }
+            if let goal {
+                RuleMark(y: .value("Ziel", goal))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .chartForegroundStyleScale(domain: layers.map(\.label), range: layers.map(\.color))
+        .chartLegend(layers.count > 1 ? .visible : .hidden)
+        .chartLegend(position: .bottom, alignment: .leading)
+        .chartXScale(domain: week.map { Format.weekday($0.day, abbreviated: true) })
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                AxisValueLabel { Text(value.as(Int.self).map { "\($0)" } ?? "") }
+            }
+        }
+        .frame(height: layers.count > 1 ? 130 : 110)
+        .accessibilityElement()
+        .accessibilityLabel("Tageslicht der letzten sieben Tage")
+        .accessibilityValue(week.map { "\(Format.weekday($0.day)) \(minutes($0.minutes))" }.joined(separator: ", "))
+    }
+
+    /// The layers that occur in the week, in a fixed order.
+    private var layers: [DaylightLayer] {
+        let used = Set(week.flatMap(\.parts).map { DaylightLayer($0.origin) })
+        return DaylightLayer.allCases.filter(used.contains)
+    }
+
+    private func minutes(of layer: DaylightLayer, on day: DaylightDay) -> Double {
+        day.parts.filter { DaylightLayer($0.origin) == layer }.map(\.minutes).reduce(0, +)
+    }
+
+    @ViewBuilder
+    private func breakdown(_ day: DaylightDay) -> some View {
+        if day.parts.isEmpty {
+            Text("An diesem Tag kein Tageslicht erfasst.").font(.footnote).foregroundStyle(.secondary)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(day.parts, id: \.origin) { part in
+                    Divider()
+                    HStack {
+                        Circle().fill(DaylightLayer(part.origin).color).frame(width: 8, height: 8)
+                        Text(part.origin.label)
+                        Spacer()
+                        Text(minutes(part.minutes)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    private func minutes(_ value: Double) -> String { "\(Int(value.rounded())) min" }
+}
+
+private struct DaylightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(Color.daylight)
+            configuration.title
+        }
     }
 }

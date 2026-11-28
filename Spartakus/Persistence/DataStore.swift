@@ -39,6 +39,7 @@ actor DataStore: ModelActor, CanonicalStore {
         for activity in batch.activities { modelContext.insert(ActivityRecord(activity, timeZone: timeZone)) }
         for vital in batch.vitals { modelContext.insert(VitalRecord(vital)) }
         for session in batch.mindful { modelContext.insert(MindfulRecord(session)) }
+        for sample in batch.daylight { modelContext.insert(DaylightRecord(sample)) }
         modelContext.insert(try AnchorRecord(importerID: importerID, anchor: anchor))
         try modelContext.save()
         return touched
@@ -55,6 +56,7 @@ actor DataStore: ModelActor, CanonicalStore {
                 sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
             })) where !keep.contains(record.key) {
                 touched.insert(LocalDate(record.start, in: timeZone))
+                record.workout.map { _ = touched.insert($0.localDay(fallback: timeZone)) }
                 modelContext.delete(record)
             }
         case .heartRate:
@@ -93,6 +95,15 @@ actor DataStore: ModelActor, CanonicalStore {
             for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate {
                 sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
             })) where !keep.contains(record.key) {
+                LocalDate(isoString: record.day).map { _ = touched.insert($0) }
+                modelContext.delete(record)
+            }
+        case .daylight:
+            let keep = Set(batch.daylight.map(\.ref.description))
+            for record in try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate {
+                sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
+            })) where !keep.contains(record.key) {
+                LocalDate(isoString: record.day).map { _ = touched.insert($0) }
                 modelContext.delete(record)
             }
         }
@@ -104,6 +115,7 @@ actor DataStore: ModelActor, CanonicalStore {
         var touched = Set<LocalDate>()
         for record in try modelContext.fetch(FetchDescriptor<WorkoutRecord>(predicate: #Predicate { keys.contains($0.key) })) {
             touched.insert(LocalDate(record.start, in: timeZone))
+            record.workout.map { _ = touched.insert($0.localDay(fallback: timeZone)) }
             modelContext.delete(record)
         }
         for record in try modelContext.fetch(FetchDescriptor<HeartRateRecord>(predicate: #Predicate { keys.contains($0.key) })) {
@@ -118,6 +130,11 @@ actor DataStore: ModelActor, CanonicalStore {
             modelContext.delete(record)
         }
         for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { keys.contains($0.key) })) {
+            LocalDate(isoString: record.day).map { _ = touched.insert($0) }
+            modelContext.delete(record)
+        }
+        for record in try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate { keys.contains($0.key) })) {
+            LocalDate(isoString: record.day).map { _ = touched.insert($0) }
             modelContext.delete(record)
         }
         return touched
@@ -136,6 +153,14 @@ actor DataStore: ModelActor, CanonicalStore {
         try modelContext.delete(model: ActivityRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: VitalRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: MindfulRecord.self, where: #Predicate { $0.sourceRaw == raw })
+        try modelContext.delete(model: DaylightRecord.self, where: #Predicate { $0.sourceRaw == raw })
+        try modelContext.save()
+        // A recompute only reaches back to the earliest data left, so older trainings would stay cached.
+        if let first = try earliestDataDay()?.description {
+            try modelContext.delete(model: TrainingRecord.self, where: #Predicate { $0.day < first })
+        } else {
+            try modelContext.delete(model: TrainingRecord.self)
+        }
         try modelContext.save()
     }
 
@@ -175,6 +200,12 @@ actor DataStore: ModelActor, CanonicalStore {
             .compactMap(\.session)
     }
 
+    func daylight(from first: LocalDate, through last: LocalDate) throws -> [DaylightSample] {
+        let lower = first.description, upper = last.description
+        return try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper }))
+            .compactMap(\.sample)
+    }
+
     func allNights() throws -> [NightlyRecovery] {
         try modelContext.fetch(FetchDescriptor<NightRecord>()).compactMap(\.recovery)
     }
@@ -187,12 +218,31 @@ actor DataStore: ModelActor, CanonicalStore {
         }
     }
 
-    /// False until every cached day carries its workout peaks and lowest night heart rate (stores from before
-    /// medication phases or the journal).
+    /// False until every cached day carries its workout peaks, lowest night heart rate and trainings (stores from
+    /// before medication phases, the journal or trainings).
     func hasDerivedMetrics() throws -> Bool {
         try !modelContext.fetch(FetchDescriptor<DailyLoadRecord>()).contains {
             $0.workoutPeaks == nil || ($0.nadirVersion ?? 0) < DailyLoadRecord.currentNadirVersion
+                || ($0.trainingVersion ?? 0) < DailyLoadRecord.currentTrainingVersion
         }
+    }
+
+    func trainings(from first: LocalDate, through last: LocalDate) throws -> [Training] {
+        let lower = first.description, upper = last.description
+        return try modelContext.fetch(FetchDescriptor<TrainingRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper },
+                                                                      sortBy: [SortDescriptor(\.start)]))
+            .compactMap(\.training)
+    }
+
+    func allTrainings() throws -> [Training] {
+        try modelContext.fetch(FetchDescriptor<TrainingRecord>(sortBy: [SortDescriptor(\.start)])).compactMap(\.training)
+    }
+
+    /// Every cached training with its members' raw values, as JSON.
+    func trainingExport() throws -> Data {
+        let trainings = try modelContext.fetch(FetchDescriptor<TrainingRecord>()).compactMap(\.training)
+        let recordings = try modelContext.fetch(FetchDescriptor<WorkoutRecord>()).compactMap(\.workout)
+        return try TrainingExport(trainings: trainings, recordings: recordings, exportedAt: .now, timeZone: timeZone).json()
     }
 
     func activities(on day: LocalDate) throws -> [DailyActivity] {
@@ -237,12 +287,24 @@ actor DataStore: ModelActor, CanonicalStore {
         }
     }
 
-    func earliestHeartRateDay() throws -> LocalDate? {
-        var descriptor = FetchDescriptor<HeartRateRecord>(sortBy: [SortDescriptor(\.timestamp)])
+    /// The day from which all-day heart rate exists: before it the store only has heart rate inside old trainings.
+    func allDayHeartRateDay() throws -> LocalDate? {
+        let workout = HeartRateContext.workout.rawValue
+        var descriptor = FetchDescriptor<HeartRateRecord>(predicate: #Predicate { $0.contextRaw != workout },
+                                                          sortBy: [SortDescriptor(\.timestamp)])
         descriptor.fetchLimit = 1
         return try modelContext.fetch(descriptor).first.map { LocalDate($0.timestamp, in: timeZone) }
     }
 
+    func firstAllDayHeartRate(of source: DataSource) throws -> Date? {
+        let workout = HeartRateContext.workout.rawValue, raw = source.rawValue
+        var descriptor = FetchDescriptor<HeartRateRecord>(predicate: #Predicate { $0.sourceRaw == raw && $0.contextRaw != workout },
+                                                          sortBy: [SortDescriptor(\.timestamp)])
+        descriptor.fetchLimit = 1
+        return try modelContext.fetch(descriptor).first?.timestamp
+    }
+
+    /// The first heart rate, night or training; training history reaches back before the other two.
     func earliestDataDay() throws -> LocalDate? {
         var descriptor = FetchDescriptor<HeartRateRecord>(sortBy: [SortDescriptor(\.timestamp)])
         descriptor.fetchLimit = 1
@@ -250,24 +312,28 @@ actor DataStore: ModelActor, CanonicalStore {
         var nightDescriptor = FetchDescriptor<NightRecord>(sortBy: [SortDescriptor(\.sleepEnd)])
         nightDescriptor.fetchLimit = 1
         let firstNight = try modelContext.fetch(nightDescriptor).first?.sleepEnd
-        return [firstHR, firstNight].compactMap { $0 }.min().map { LocalDate($0, in: timeZone) }
+        var workoutDescriptor = FetchDescriptor<WorkoutRecord>(sortBy: [SortDescriptor(\.start)])
+        workoutDescriptor.fetchLimit = 1
+        let firstWorkout = try modelContext.fetch(workoutDescriptor).first?.start
+        return [firstHR, firstNight, firstWorkout].compactMap { $0 }.min().map { LocalDate($0, in: timeZone) }
     }
 
     // MARK: Derived metrics
 
-    /// Recomputes and caches daily TRIMP/strain and workout peaks for the given days. When the new peaks change
+    /// Recomputes and caches daily TRIMP/strain, workout peaks and trainings for the given days. When the new peaks change
     /// a phase's max HR estimate, the other days of that phase are recomputed too.
-    /// Days before the first heart-rate sample have no load and are skipped (nights reach back years).
+    /// Days before all-day heart rate exists only get their trainings (`DerivedDays`); nights reach back years.
     func recomputeLoads(days: Set<LocalDate>, engine: MetricsEngine) throws {
         let today = LocalDate(.now, in: timeZone)
-        guard let firstHeartRate = try earliestHeartRateDay() else { return }
-        let sorted = days.filter { $0 <= today && $0 >= firstHeartRate }.sorted()
-        guard let first = sorted.first, let last = sorted.last else { return }
+        let allDayFrom = try allDayHeartRateDay()
+        let derived = DerivedDays(days, allDayHeartRateFrom: allDayFrom, today: today)
+        guard let first = (derived.trainingsOnly + derived.full).min(), let last = (derived.trainingsOnly + derived.full).max() else { return }
         let nights = engine.resolvedNights(try self.nights(from: first.adding(days: -31), through: last))
         let overrides = try overrides()
         let peaksBefore = try workoutPeaks()
+        try recomputeTrainings(on: derived.trainingsOnly, engine: engine, nights: nights, overrides: overrides, workoutPeaks: peaksBefore)
         var peaksByDay = Dictionary(grouping: peaksBefore, by: \.day)
-        for day in sorted {
+        for day in derived.full {
             let input = try dayInput(day)
             let peaks = peaksByDay.values.flatMap { $0 }
             let result = engine.compute(day: day, workouts: input.workouts, heartRates: input.heartRates,
@@ -281,19 +347,57 @@ actor DataStore: ModelActor, CanonicalStore {
             try modelContext.delete(model: DailyLoadRecord.self, where: #Predicate { $0.day == key })
             modelContext.insert(DailyLoadRecord(day: day, trimp: result.strain.trimp, strain: result.strain.strain,
                                                 workoutPeaks: dayPeaks.map(\.bpm), nadir: nadir))
+            try replaceTrainings(on: day, with: result)
         }
         try modelContext.save()
 
+        guard let earliest = allDayFrom else { return }
         let peaksAfter = peaksByDay.values.flatMap { $0 }
         let stale = engine.schedule.segments.filter { segment in
             engine.maxHeartRate(in: segment, workoutPeaks: peaksBefore).value != engine.maxHeartRate(in: segment, workoutPeaks: peaksAfter).value
         }
         guard !stale.isEmpty else { return }
-        let earliest = firstHeartRate
         let redo = stale.flatMap { segment in
             LocalDate.range(max(segment.start ?? earliest, earliest), through: min(segment.end ?? today, today))
         }
         try recomputeLoads(days: Set(redo), engine: engine)
+    }
+
+    /// Old days: trainings with their effort, bounded by the peaks of the cached days, but no daily load.
+    /// Only days that have or had a training are looked at, so ten years of nights stay cheap.
+    private func recomputeTrainings(on days: [LocalDate], engine: MetricsEngine, nights: [ResolvedNight],
+                                    overrides: [DedupOverride], workoutPeaks: [WorkoutPeak]) throws {
+        guard let first = days.first, let last = days.last else { return }
+        let candidates = try trainingDays(from: first, through: last)
+        for day in days where candidates.contains(day) {
+            let input = try dayInput(day)
+            let result = engine.compute(day: day, workouts: input.workouts, heartRates: input.heartRates, overrides: overrides,
+                                        bounds: engine.bounds(nights: nights, asOf: day, workoutPeaks: workoutPeaks))
+            let key = day.description
+            try modelContext.delete(model: DailyLoadRecord.self, where: #Predicate { $0.day == key })
+            try replaceTrainings(on: day, with: result)
+        }
+    }
+
+    /// Days with a recording (a cluster may belong to the day before or after its start) or a cached training.
+    private func trainingDays(from first: LocalDate, through last: LocalDate) throws -> Set<LocalDate> {
+        let interval = DateInterval(start: first.startDate(in: timeZone), end: last.adding(days: 1).startDate(in: timeZone))
+        var days = Set<LocalDate>()
+        for workout in try workouts(in: interval) {
+            let day = LocalDate(workout.start, in: timeZone)
+            days.formUnion([day.adding(days: -1), day, day.adding(days: 1)])
+        }
+        let lower = first.description, upper = last.description
+        for record in try modelContext.fetch(FetchDescriptor<TrainingRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper })) {
+            LocalDate(isoString: record.day).map { _ = days.insert($0) }
+        }
+        return days
+    }
+
+    private func replaceTrainings(on day: LocalDate, with result: DayComputation) throws {
+        let key = day.description
+        try modelContext.delete(model: TrainingRecord.self, where: #Predicate { $0.day == key })
+        for summary in result.workouts { modelContext.insert(try TrainingRecord(summary.training)) }
     }
 
     func dashboard(for day: LocalDate, engine: MetricsEngine) throws -> Dashboard {
@@ -305,7 +409,8 @@ actor DataStore: ModelActor, CanonicalStore {
         let nightHeartRates = try lastNight.map { try heartRates(in: DateInterval(start: $0.sleepStart, end: max($0.sleepStart, $0.sleepEnd))) } ?? []
         return engine.dashboard(day: day, workouts: input.workouts, heartRates: input.heartRates,
                                 overrides: try overrides(), nights: nights, loads: loads, workoutPeaks: try workoutPeaks(),
-                                nightHeartRates: nightHeartRates)
+                                nightHeartRates: nightHeartRates,
+                                hasDayValues: DerivedDays.hasDayValues(day, allDayHeartRateFrom: try allDayHeartRateDay()))
     }
 
     // MARK: Journal
@@ -329,6 +434,26 @@ actor DataStore: ModelActor, CanonicalStore {
         for (id, tag) in merged.customTags where local.customTags[id] != tag {
             try modelContext.delete(model: JournalTagRecord.self, where: #Predicate { $0.id == id })
             modelContext.insert(try JournalTagRecord(tag))
+        }
+        try modelContext.save()
+        return merged
+    }
+
+    // MARK: Goals
+
+    func goals() throws -> GoalSet {
+        GoalSet(try modelContext.fetch(FetchDescriptor<GoalRecord>()).compactMap(\.goal))
+    }
+
+    /// Stores the merge of the local goals and `other`. Returns the merged goals.
+    @discardableResult
+    func merge(goals other: GoalSet) throws -> GoalSet {
+        let local = try goals()
+        let merged = GoalSet.merge(local, other)
+        guard merged != local else { return local }
+        for (id, goal) in merged.goals where local.goal(id: id) != goal {
+            try modelContext.delete(model: GoalRecord.self, where: #Predicate { $0.id == id })
+            modelContext.insert(try GoalRecord(goal))
         }
         try modelContext.save()
         return merged
@@ -381,17 +506,21 @@ extension DataStore: PackageSourceData {
             activities: try activities(on: day),
             heartRates: try heartRates(in: interval),
             vitals: try vitals(from: day, through: day),
-            mindful: try mindful(from: day, through: day)
+            mindful: try mindful(from: day, through: day),
+            daylight: try daylight(from: day, through: day)
         )
     }
 
-    /// Vitals reach further back than heart rate and nights, so their days get packages too.
+    /// Vitals and daylight reach further back than heart rate and nights, so their days get packages too.
     func dataDays() async throws -> ClosedRange<LocalDate>? {
         let today = LocalDate(.now, in: timeZone)
         var descriptor = FetchDescriptor<VitalRecord>(sortBy: [SortDescriptor(\.day)])
         descriptor.fetchLimit = 1
         let firstVital = try modelContext.fetch(descriptor).first.flatMap { LocalDate(isoString: $0.day) }
-        return [try earliestDataDay(), firstVital].compactMap { $0 }.min().map { min($0, today)...today }
+        var daylightDescriptor = FetchDescriptor<DaylightRecord>(sortBy: [SortDescriptor(\.day)])
+        daylightDescriptor.fetchLimit = 1
+        let firstDaylight = try modelContext.fetch(daylightDescriptor).first.flatMap { LocalDate(isoString: $0.day) }
+        return [try earliestDataDay(), firstVital, firstDaylight].compactMap { $0 }.min().map { min($0, today)...today }
     }
 
     func uploadedHashes() async throws -> [LocalDate: String] {

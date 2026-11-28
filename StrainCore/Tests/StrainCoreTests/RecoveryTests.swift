@@ -247,7 +247,7 @@ struct RecoveryTests {
         let rest = engine.dashboard(day: today, workouts: [], heartRates: [], overrides: [], nights: nights, loads: loads)
         let trained = engine.dashboard(day: today, workouts: [workout], heartRates: heartRates, overrides: [], nights: nights, loads: loads)
 
-        #expect(trained.strain.strain > rest.strain.strain)
+        #expect(try #require(trained.strain?.strain) > (try #require(rest.strain?.strain)))
         #expect(try #require(rest.recovery.score).contributor(.activityBalance) != nil)
         #expect(rest.recovery == trained.recovery)
     }
