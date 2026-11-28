@@ -192,6 +192,36 @@ final class MindfulRecord {
     }
 }
 
+@Model
+final class DaylightRecord {
+    #Index<DaylightRecord>([\.start], [\.day])
+    @Attribute(.unique) var key: String
+    var sourceRaw: String
+    var recordID: String
+    var start: Date
+    var end: Date
+    var minutes: Double
+    var day: String
+    var sourceBundleID: String?
+
+    init(_ sample: DaylightSample) {
+        key = sample.ref.description
+        sourceRaw = sample.ref.source.rawValue
+        recordID = sample.ref.recordID
+        start = sample.start
+        end = sample.end
+        minutes = sample.minutes
+        day = sample.day.description
+        sourceBundleID = sample.sourceBundleID
+    }
+
+    var sample: DaylightSample? {
+        guard let source = DataSource(rawValue: sourceRaw), let localDay = LocalDate(isoString: day) else { return nil }
+        return DaylightSample(ref: SourceRef(source: source, recordID: recordID), start: start, end: end, minutes: minutes,
+                              day: localDay, sourceBundleID: sourceBundleID)
+    }
+}
+
 /// One journal day (`JournalEntry` as JSON). Synced through iCloud key-value storage, merged per day.
 @Model
 final class JournalEntryRecord {
@@ -337,7 +367,7 @@ final class TrainingRecord {
 
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
-        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self,
+        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self, DaylightRecord.self,
         OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, TrainingRecord.self,
         UploadedPackageRecord.self, JournalEntryRecord.self, JournalTagRecord.self, GoalRecord.self,
     ]

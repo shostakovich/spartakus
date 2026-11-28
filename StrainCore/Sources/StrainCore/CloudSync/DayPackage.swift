@@ -17,6 +17,8 @@ public struct DayPackage: Codable, Hashable, Sendable {
     public var vitals: [VitalSample]
     /// Added later the same way as `vitals`.
     public var mindful: [MindfulSession]
+    /// Added later the same way as `vitals`.
+    public var daylight: [DaylightSample]
 
     public var timeZone: TimeZone { TimeZone(identifier: timeZoneIdentifier) ?? .current }
     public var interval: DateInterval { day.interval(in: timeZone) }
@@ -24,7 +26,7 @@ public struct DayPackage: Codable, Hashable, Sendable {
     /// Picks the records that belong to `day` (workouts by start, nights by wake-up, heart rate by timestamp).
     public init(day: LocalDate, timeZone: TimeZone, workouts: [Workout], nights: [NightlyRecovery],
                 activities: [DailyActivity], heartRates: [HeartRateSample], vitals: [VitalSample] = [],
-                mindful: [MindfulSession] = []) {
+                mindful: [MindfulSession] = [], daylight: [DaylightSample] = []) {
         let interval = day.interval(in: timeZone)
         let inDay = { (date: Date) in date >= interval.start && date < interval.end }
         version = Self.currentVersion
@@ -36,10 +38,11 @@ public struct DayPackage: Codable, Hashable, Sendable {
         self.heartRates = PackedHeartRate.pack(heartRates.filter { inDay($0.timestamp) })
         self.vitals = vitals.filter { $0.day == day }.sorted { $0.ref < $1.ref }
         self.mindful = mindful.filter { $0.day == day }.sorted { $0.ref < $1.ref }
+        self.daylight = daylight.filter { $0.day == day }.sorted { $0.ref < $1.ref }
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, day, timeZoneIdentifier, workouts, nights, activities, heartRates, vitals, mindful
+        case version, day, timeZoneIdentifier, workouts, nights, activities, heartRates, vitals, mindful, daylight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -53,6 +56,7 @@ public struct DayPackage: Codable, Hashable, Sendable {
         heartRates = try container.decode([PackedHeartRate].self, forKey: .heartRates)
         vitals = try container.decodeIfPresent([VitalSample].self, forKey: .vitals) ?? []
         mindful = try container.decodeIfPresent([MindfulSession].self, forKey: .mindful) ?? []
+        daylight = try container.decodeIfPresent([DaylightSample].self, forKey: .daylight) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -66,6 +70,7 @@ public struct DayPackage: Codable, Hashable, Sendable {
         try container.encode(heartRates, forKey: .heartRates)
         if !vitals.isEmpty { try container.encode(vitals, forKey: .vitals) }
         if !mindful.isEmpty { try container.encode(mindful, forKey: .mindful) }
+        if !daylight.isEmpty { try container.encode(daylight, forKey: .daylight) }
     }
 
     public var unpackedHeartRates: [HeartRateSample] {
@@ -74,6 +79,7 @@ public struct DayPackage: Codable, Hashable, Sendable {
 
     public var isEmpty: Bool {
         workouts.isEmpty && nights.isEmpty && activities.isEmpty && heartRates.isEmpty && vitals.isEmpty && mindful.isEmpty
+            && daylight.isEmpty
     }
 }
 

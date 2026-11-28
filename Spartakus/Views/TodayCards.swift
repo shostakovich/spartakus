@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import StrainCore
 
@@ -607,5 +608,105 @@ struct WorkoutRow: View {
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
         .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+}
+
+// MARK: Daylight
+
+extension Color {
+    static let daylight = Color(light: 0xE89A00, dark: 0xF5B83D)
+}
+
+extension DaylightOrigin {
+    var label: String {
+        switch self {
+        case .watch: "Apple Watch"
+        }
+    }
+}
+
+/// The day's daylight, the seven days through it stacked by origin, and where the day's minutes came from.
+struct DaylightCard: View {
+    /// Oldest first; the last one is the day shown.
+    let week: [DaylightDay]
+
+    var body: some View {
+        if let day = week.last {
+            Panel {
+                HStack(alignment: .firstTextBaseline) {
+                    Label("Tageslicht", systemImage: "sun.max.fill").font(.headline)
+                        .labelStyle(DaylightLabelStyle())
+                    Spacer()
+                    Text("Schnitt 7 Tage \(minutes(DaylightCalculator.average(week)))").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text(minutes(day.minutes))
+                    .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                chart
+                breakdown(day)
+            }
+        }
+    }
+
+    private var chart: some View {
+        Chart {
+            ForEach(week, id: \.day) { day in
+                ForEach(day.parts, id: \.origin) { part in
+                    BarMark(x: .value("Tag", Format.weekday(day.day, abbreviated: true)), y: .value("Minuten", part.minutes), width: .ratio(0.6))
+                        .foregroundStyle(by: .value("Herkunft", part.origin.label))
+                        .opacity(day.day == week.last?.day ? 1 : 0.6)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                }
+            }
+        }
+        .chartForegroundStyleScale(domain: origins.map(\.label), range: origins.map { _ in Color.daylight })
+        .chartLegend(.hidden)
+        .chartXScale(domain: week.map { Format.weekday($0.day, abbreviated: true) })
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                AxisValueLabel { Text(value.as(Int.self).map { "\($0)" } ?? "") }
+            }
+        }
+        .frame(height: 110)
+        .accessibilityElement()
+        .accessibilityLabel("Tageslicht der letzten sieben Tage")
+        .accessibilityValue(week.map { "\(Format.weekday($0.day)) \(minutes($0.minutes))" }.joined(separator: ", "))
+    }
+
+    private var origins: [DaylightOrigin] {
+        var seen: [DaylightOrigin] = []
+        for part in week.flatMap(\.parts) where !seen.contains(part.origin) { seen.append(part.origin) }
+        return seen
+    }
+
+    @ViewBuilder
+    private func breakdown(_ day: DaylightDay) -> some View {
+        if day.parts.isEmpty {
+            Text("An diesem Tag kein Tageslicht erfasst.").font(.footnote).foregroundStyle(.secondary)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(day.parts, id: \.origin) { part in
+                    Divider()
+                    HStack {
+                        Text(part.origin.label)
+                        Spacer()
+                        Text(minutes(part.minutes)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    private func minutes(_ value: Double) -> String { "\(Int(value.rounded())) min" }
+}
+
+private struct DaylightLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(Color.daylight)
+            configuration.title
+        }
     }
 }

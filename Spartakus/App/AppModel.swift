@@ -29,6 +29,8 @@ final class AppModel {
     /// Resolved nights of the last two months, for the heart-rate settings.
     private(set) var recentNights: [ResolvedNight] = []
     private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
+    /// The seven days through the selected day, oldest first.
+    private(set) var daylightWeek: [DaylightDay] = []
     private(set) var trends: TrendSummary?
     /// Every cached training, oldest first; refreshed with the trends, and when the Training tab opens with none loaded.
     private(set) var trainings: [Training] = []
@@ -275,6 +277,8 @@ final class AppModel {
             dayVitals = Dictionary(uniqueKeysWithValues: [VitalKind.walkingHeartRate, .heartRateRecovery, .vo2Max].map {
                 ($0, trendCalculator.dayValue($0, vitals: vitals, on: selectedDay))
             })
+            let daylight = try await store.daylight(from: selectedDay.adding(days: -6), through: selectedDay)
+            daylightWeek = DaylightCalculator().days(endingOn: selectedDay, count: 7, samples: daylight)
         } catch {
             errorMessage = error.localizedDescription
         }

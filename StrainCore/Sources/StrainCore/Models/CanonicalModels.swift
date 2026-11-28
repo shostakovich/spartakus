@@ -180,6 +180,28 @@ public struct MindfulSession: Hashable, Codable, Sendable {
     public var minutes: Double { end.timeIntervalSince(start) / 60 }
 }
 
+/// Time in daylight the Apple Watch measured (HealthKit `timeInDaylight`) over one interval.
+public struct DaylightSample: Hashable, Codable, Sendable {
+    public var ref: SourceRef
+    public var start: Date
+    public var end: Date
+    public var minutes: Double
+    /// Local day of the start.
+    public var day: LocalDate
+    public var sourceBundleID: String?
+
+    public init(ref: SourceRef, start: Date, end: Date, minutes: Double, day: LocalDate, sourceBundleID: String? = nil) {
+        self.ref = ref
+        self.start = start
+        self.end = max(end, start)
+        self.minutes = minutes
+        self.day = day
+        self.sourceBundleID = sourceBundleID
+    }
+
+    public var source: DataSource { ref.source }
+}
+
 public enum VitalKind: String, Codable, Sendable, CaseIterable {
     /// HealthKit `walkingHeartRateAverage`, bpm.
     case walkingHeartRate

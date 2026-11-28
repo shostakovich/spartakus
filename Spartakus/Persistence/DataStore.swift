@@ -39,6 +39,7 @@ actor DataStore: ModelActor, CanonicalStore {
         for activity in batch.activities { modelContext.insert(ActivityRecord(activity, timeZone: timeZone)) }
         for vital in batch.vitals { modelContext.insert(VitalRecord(vital)) }
         for session in batch.mindful { modelContext.insert(MindfulRecord(session)) }
+        for sample in batch.daylight { modelContext.insert(DaylightRecord(sample)) }
         modelContext.insert(try AnchorRecord(importerID: importerID, anchor: anchor))
         try modelContext.save()
         return touched
@@ -96,6 +97,14 @@ actor DataStore: ModelActor, CanonicalStore {
             })) where !keep.contains(record.key) {
                 modelContext.delete(record)
             }
+        case .daylight:
+            let keep = Set(batch.daylight.map(\.ref.description))
+            for record in try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate {
+                sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
+            })) where !keep.contains(record.key) {
+                LocalDate(isoString: record.day).map { _ = touched.insert($0) }
+                modelContext.delete(record)
+            }
         }
         return touched
     }
@@ -122,6 +131,10 @@ actor DataStore: ModelActor, CanonicalStore {
         for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { keys.contains($0.key) })) {
             modelContext.delete(record)
         }
+        for record in try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate { keys.contains($0.key) })) {
+            LocalDate(isoString: record.day).map { _ = touched.insert($0) }
+            modelContext.delete(record)
+        }
         return touched
     }
 
@@ -138,6 +151,7 @@ actor DataStore: ModelActor, CanonicalStore {
         try modelContext.delete(model: ActivityRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: VitalRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: MindfulRecord.self, where: #Predicate { $0.sourceRaw == raw })
+        try modelContext.delete(model: DaylightRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.save()
         // A recompute only reaches back to the earliest data left, so older trainings would stay cached.
         if let first = try earliestDataDay()?.description {
@@ -182,6 +196,12 @@ actor DataStore: ModelActor, CanonicalStore {
         let lower = first.description, upper = last.description
         return try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper }))
             .compactMap(\.session)
+    }
+
+    func daylight(from first: LocalDate, through last: LocalDate) throws -> [DaylightSample] {
+        let lower = first.description, upper = last.description
+        return try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper }))
+            .compactMap(\.sample)
     }
 
     func allNights() throws -> [NightlyRecovery] {
@@ -484,17 +504,21 @@ extension DataStore: PackageSourceData {
             activities: try activities(on: day),
             heartRates: try heartRates(in: interval),
             vitals: try vitals(from: day, through: day),
-            mindful: try mindful(from: day, through: day)
+            mindful: try mindful(from: day, through: day),
+            daylight: try daylight(from: day, through: day)
         )
     }
 
-    /// Vitals reach further back than heart rate and nights, so their days get packages too.
+    /// Vitals and daylight reach further back than heart rate and nights, so their days get packages too.
     func dataDays() async throws -> ClosedRange<LocalDate>? {
         let today = LocalDate(.now, in: timeZone)
         var descriptor = FetchDescriptor<VitalRecord>(sortBy: [SortDescriptor(\.day)])
         descriptor.fetchLimit = 1
         let firstVital = try modelContext.fetch(descriptor).first.flatMap { LocalDate(isoString: $0.day) }
-        return [try earliestDataDay(), firstVital].compactMap { $0 }.min().map { min($0, today)...today }
+        var daylightDescriptor = FetchDescriptor<DaylightRecord>(sortBy: [SortDescriptor(\.day)])
+        daylightDescriptor.fetchLimit = 1
+        let firstDaylight = try modelContext.fetch(daylightDescriptor).first.flatMap { LocalDate(isoString: $0.day) }
+        return [try earliestDataDay(), firstVital, firstDaylight].compactMap { $0 }.min().map { min($0, today)...today }
     }
 
     func uploadedHashes() async throws -> [LocalDate: String] {

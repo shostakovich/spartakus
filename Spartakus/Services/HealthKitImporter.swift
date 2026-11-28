@@ -19,7 +19,7 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
             HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
             HKCategoryType(.mindfulSession), HKQuantityType(.respiratoryRate), HKQuantityType(.oxygenSaturation),
-            HKSeriesType.workoutRoute(),
+            HKSeriesType.workoutRoute(), HKQuantityType(.timeInDaylight),
         ]
         return base.union(vitalTypes.map(\.type))
     }
@@ -93,6 +93,15 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
                                          key: "mindful", tokens: &tokens)
         batch.mindful = mindful.added.map(mapMindful)
         batch.deleted += mindful.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+
+        // Before access is granted the query finds nothing, and its anchor would skip the samples for good.
+        if !(await needsAuthorization()) {
+            let daylight = try await anchored(.quantitySample(type: HKQuantityType(.timeInDaylight),
+                                                              predicate: HKQuery.predicateForSamples(withStart: vitalStart, end: nil)),
+                                              key: "timeInDaylight", tokens: &tokens)
+            batch.daylight = daylight.added.map(mapDaylight)
+            batch.deleted += daylight.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+        }
 
         if anchor == nil {
             let full = DateInterval(start: historyStart, end: now)
@@ -327,6 +336,13 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
         return MindfulSession(ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
                               start: sample.startDate, end: sample.endDate, day: LocalDate(sample.startDate, in: timeZone),
                               sourceBundleID: info.bundleID)
+    }
+
+    private func mapDaylight(_ sample: HKQuantitySample) -> DaylightSample {
+        let info = sourceInfo(sample)
+        return DaylightSample(ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
+                              start: sample.startDate, end: sample.endDate, minutes: sample.quantity.doubleValue(for: .minute()),
+                              day: LocalDate(sample.startDate, in: timeZone), sourceBundleID: info.bundleID)
     }
 
     private func mapSleep(_ sample: HKCategorySample) -> RawSleepSample? {

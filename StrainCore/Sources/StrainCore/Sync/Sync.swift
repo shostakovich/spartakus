@@ -7,6 +7,7 @@ public enum RecordKind: String, Codable, Sendable, CaseIterable {
     case activity
     case vital
     case mindful
+    case daylight
 }
 
 /// Records of `sources` and `kind` inside the window that are not part of the batch get deleted.
@@ -29,29 +30,31 @@ public struct ImportBatch: Sendable, Hashable {
     public var activities: [DailyActivity]
     public var vitals: [VitalSample]
     public var mindful: [MindfulSession]
+    public var daylight: [DaylightSample]
     public var deleted: [Deletion]
     public var replacing: [ReplaceScope]
 
     public init(workouts: [Workout] = [], heartRates: [HeartRateSample] = [], nights: [NightlyRecovery] = [],
                 activities: [DailyActivity] = [], vitals: [VitalSample] = [], mindful: [MindfulSession] = [],
-                deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
+                daylight: [DaylightSample] = [], deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
         self.workouts = workouts
         self.heartRates = heartRates
         self.nights = nights
         self.activities = activities
         self.vitals = vitals
         self.mindful = mindful
+        self.daylight = daylight
         self.deleted = deleted
         self.replacing = replacing
     }
 
     public var recordCount: Int {
-        workouts.count + heartRates.count + nights.count + activities.count + vitals.count + mindful.count + deleted.count
+        workouts.count + heartRates.count + nights.count + activities.count + vitals.count + mindful.count + daylight.count + deleted.count
     }
 
-    /// Days whose vitals or mindful sessions changed. Kept apart from `affectedDays`: they reach back years and
-    /// don't change strain or load, so they only matter for day packages (and auto tags, derived on read).
-    public var vitalDays: Set<LocalDate> { Set(vitals.map(\.day) + mindful.map(\.day)) }
+    /// Days whose vitals, mindful sessions or daylight changed. Kept apart from `affectedDays`: they reach back years
+    /// and don't change strain or load, so they only matter for day packages (and values derived on read).
+    public var vitalDays: Set<LocalDate> { Set(vitals.map(\.day) + mindful.map(\.day) + daylight.map(\.day)) }
 
     public func affectedDays(in timeZone: TimeZone) -> Set<LocalDate> {
         var days = Set<LocalDate>()

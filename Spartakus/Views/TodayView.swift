@@ -126,6 +126,7 @@ struct TodayView: View {
             if let target = dashboard.target, let strain = dashboard.strain {
                 StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain)
             }
+            daylight
             if let score = dashboard.recovery.score {
                 RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
                 NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery, compact: true)
@@ -148,6 +149,7 @@ struct TodayView: View {
                 if let target = dashboard.target, let strain = dashboard.strain {
                     StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain, compact: true)
                 }
+                daylight
                 workouts(dashboard)
                 strongestLink
             }
@@ -162,6 +164,12 @@ struct TodayView: View {
             }
             .frame(width: 520)
         }
+    }
+
+    /// Left out for a week without any daylight, e.g. without an Apple Watch.
+    @ViewBuilder
+    private var daylight: some View {
+        if model.daylightWeek.contains(where: { $0.minutes > 0 }) { DaylightCard(week: model.daylightWeek) }
     }
 
     /// "Zusammenhang der Woche": the clearest tag effect on recovery.
