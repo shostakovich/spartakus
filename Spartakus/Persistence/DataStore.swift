@@ -212,6 +212,10 @@ actor DataStore: ModelActor, CanonicalStore {
             .compactMap(\.training)
     }
 
+    func allTrainings() throws -> [Training] {
+        try modelContext.fetch(FetchDescriptor<TrainingRecord>(sortBy: [SortDescriptor(\.start)])).compactMap(\.training)
+    }
+
     /// Every cached training with its members' raw values, as JSON.
     func trainingExport() throws -> Data {
         let trainings = try modelContext.fetch(FetchDescriptor<TrainingRecord>()).compactMap(\.training)

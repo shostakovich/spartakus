@@ -30,6 +30,8 @@ final class AppModel {
     private(set) var recentNights: [ResolvedNight] = []
     private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
     private(set) var trends: TrendSummary?
+    /// Every cached training, oldest first; refreshed with the trends, and when the Training tab opens with none loaded.
+    private(set) var trainings: [Training] = []
     private(set) var healthNeedsAuthorization = false
     private(set) var journal = Journal()
     /// Auto tags and the impact analysis over the whole history; refreshed with the trends.
@@ -289,7 +291,16 @@ final class AppModel {
         } catch {
             errorMessage = error.localizedDescription
         }
+        await refreshTrainings()
         await refreshJournal()
+    }
+
+    func refreshTrainings() async {
+        do {
+            trainings = try await store.allTrainings()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     /// Written only where the user saves it; the app sends it nowhere.
@@ -409,6 +420,7 @@ final class AppModel {
             cloudSettings.push(overrides: try await store.loggedOverrides())
             try await store.recomputeLoads(days: Set(days.flatMap { [$0.adding(days: -1), $0, $0.adding(days: 1)] }), engine: engine)
             await refresh()
+            await refreshTrainings()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -520,6 +532,7 @@ final class AppModel {
             if deleteData {
                 try await store.deleteAll(of: .ouraAPI)
                 await recomputeAll()
+                await refreshTrends()
             }
         } catch {
             errorMessage = error.localizedDescription
