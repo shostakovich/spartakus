@@ -24,7 +24,7 @@ struct WorkoutDetailView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             } else if loaded {
-                ContentUnavailableView("Workout nicht gefunden", systemImage: "questionmark.circle")
+                ContentUnavailableView("Training nicht gefunden", systemImage: "questionmark.circle")
             } else {
                 ProgressView().padding(.top, 60)
             }
@@ -116,7 +116,7 @@ struct WorkoutDetailView: View {
                         Text("primär").font(.caption2).foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading) {
-                        Text(member.activityName).font(.subheadline)
+                        Text(member.sport.label).font(.subheadline)
                         Text("\(Format.time(member.start))–\(Format.time(member.end))").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -162,7 +162,7 @@ private struct MergeSheet: View {
                     HStack {
                         Image(systemName: candidate.primary.category.symbol)
                         VStack(alignment: .leading) {
-                            Text(candidate.primary.category.label)
+                            Text(candidate.primary.sport.label)
                             Text("\(Format.time(candidate.start)) · \(Format.duration(candidate.duration))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
