@@ -102,6 +102,23 @@ struct DayPackageTests {
         #expect(encoded.payload.count < 2000)
     }
 
+    @Test func packageOfADayWithoutNewDataKeepsItsHash() throws {
+        var ride = Fixtures.workout(.garminViaHealthKit, "g1", "Radfahren", "2026-11-25T07:00:00Z", "2026-11-25T09:00:00Z")
+        ride.energyKcal = 1200
+        ride.distanceMeters = 61_500
+        let package = DayPackage(
+            day: day, timeZone: Fixtures.utc,
+            workouts: [ride, Fixtures.workout(.ouraAPI, "o1", "cycling", "2026-11-25T07:05:00Z", "2026-11-25T09:00:00Z")],
+            nights: [Fixtures.night(.ouraAPI, "2026-11-25")], activities: [],
+            heartRates: [Fixtures.hr(.garminViaHealthKit, "a", "2026-11-25T08:00:05Z", 140, .workout)]
+        )
+
+        let encoded = try DayPackageCodec.encode(package)
+
+        #expect(encoded.version == 1)
+        #expect(encoded.hash == "8baaa7f3e9e4cefb", "hash of this package before workouts gained a sport and facts")
+    }
+
     @Test func refusesPackagesFromANewerAppVersion() {
         let future = EncodedPackage(day: day, version: DayPackage.currentVersion + 1, hash: "x", payload: Data())
 

@@ -54,6 +54,8 @@ struct SettingsView: View {
                     LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : !model.syncFailures.isEmpty ? "mit Problemen" : (model.lastSync.map(Format.relative) ?? "–"))
                 }
             }
+
+            TrainingExportSection()
         }
         .formStyle(.grouped)
         .groupedOnPage()
@@ -140,7 +142,7 @@ struct HealthSettingsView: View {
             Section {
                 if model.isHealthKitAvailable {
                     if model.healthNeedsAuthorization {
-                        Text("Spartakus liest neue Werte (Puls beim Gehen, Erholungspuls, VO₂max). Dafür braucht es einmal deine Zustimmung.")
+                        Text("Spartakus liest neue Werte (Trainingsrouten, Tageslicht). Dafür braucht es einmal deine Zustimmung.")
                             .font(.callout)
                     }
                     Button("Health-Zugriff anfragen") { Task { await model.requestHealthAccess() } }
@@ -148,7 +150,7 @@ struct HealthSettingsView: View {
                     Text("Apple Health ist auf diesem Gerät nicht verfügbar.").foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Atemfrequenz, Blutsauerstoff, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max. Berechtigungen änderst du in der Health-App.")
+                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Atemfrequenz, Blutsauerstoff, Workouts mit ihren Routen, Aktivenergie, Puls beim Gehen, Erholungspuls, VO₂max, Achtsamkeit und Zeit im Tageslicht. Berechtigungen änderst du in der Health-App.")
             }
         }
         .formStyle(.grouped)
@@ -282,7 +284,7 @@ struct SyncSettingsView: View {
                 }
             } footer: {
                 if model.settings.deviceRole == .source {
-                    Text("Zuerst kommt, was Heute braucht. Ältere Nächte (bis 10 Jahre zurück) und der erste große iCloud-Upload folgen in Etappen, wenn die App offen ist oder nachts am Ladekabel im Hintergrund. Neue Workouts und Nächte meldet Apple Health auch bei geschlossener App.")
+                    Text("Zuerst kommt, was Heute braucht. Ältere Nächte und Trainings (bis 10 Jahre zurück) und der erste große iCloud-Upload folgen in Etappen, wenn die App offen ist oder nachts am Ladekabel im Hintergrund. Neue Workouts und Nächte meldet Apple Health auch bei geschlossener App.")
                 } else {
                     Text("Neue Tage vom iPhone kommen per Push, solange die App läuft, auch im Hintergrund.")
                 }
@@ -296,9 +298,17 @@ struct SyncSettingsView: View {
     private var historyText: String {
         switch model.history {
         case .pending: "ausstehend"
-        case let .loadingNights(reachedBack): reachedBack.map { "lädt Nächte · bis \($0.date.formatted(.dateTime.month(.abbreviated).year()))" } ?? "lädt Nächte"
+        case let .loading(kind, reachedBack):
+            reachedBack.map { "\(loadingText(kind)) · bis \($0.date.formatted(.dateTime.month(.abbreviated).year()))" } ?? loadingText(kind)
         case .uploading: "lädt in iCloud hoch"
         case .complete: "vollständig"
+        }
+    }
+
+    private func loadingText(_ kind: HistoryBackfill.Kind) -> String {
+        switch kind {
+        case .nights: "lädt Nächte"
+        case .trainings: "lädt Trainings"
         }
     }
 }

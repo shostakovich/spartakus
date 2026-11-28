@@ -70,7 +70,7 @@ struct DemoDataTests {
 
         let score = try #require(dashboard.recovery.score)
         #expect((40...95).contains(score.value))
-        #expect((6...16).contains(dashboard.strain.strain))
+        #expect((6...16).contains(try #require(dashboard.strain).strain))
         #expect(!dashboard.workouts.isEmpty)
         #expect(dashboard.load?.acwrBand != nil)
         #expect(!dashboard.hrvStatusHistory.isEmpty)
@@ -151,7 +151,7 @@ struct DemoDataTests {
         #expect(dashboard.recovery.score != nil)
         #expect(dashboard.sleep?.bedtime != nil)
         #expect(!dashboard.workouts.isEmpty)
-        #expect(dashboard.strain.strain > 4)
+        #expect((dashboard.strain?.strain ?? 0) > 4)
     }
 
     @Test func theImporterDeliversTheDataOnce() async throws {

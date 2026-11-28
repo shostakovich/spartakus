@@ -15,6 +15,12 @@ final class WorkoutRecord {
     var timeZoneIdentifier: String?
     var energyKcal: Double?
     var distanceMeters: Double?
+    var activityTypeRaw: String?
+    var activeDuration: Double?
+    var hasRoute: Bool?
+    var isIndoor: Bool?
+    var startLatitude: Double?
+    var startLongitude: Double?
     var sourceBundleID: String?
 
     init(_ workout: Workout) {
@@ -28,6 +34,12 @@ final class WorkoutRecord {
         timeZoneIdentifier = workout.timeZoneIdentifier
         energyKcal = workout.energyKcal
         distanceMeters = workout.distanceMeters
+        activityTypeRaw = workout.activityType?.rawValue
+        activeDuration = workout.activeDuration
+        hasRoute = workout.hasRoute
+        isIndoor = workout.isIndoor
+        startLatitude = workout.startLatitude
+        startLongitude = workout.startLongitude
         sourceBundleID = workout.sourceBundleID
     }
 
@@ -35,9 +47,10 @@ final class WorkoutRecord {
         guard let source = DataSource(rawValue: sourceRaw) else { return nil }
         return Workout(
             ref: SourceRef(source: source, recordID: recordID), activityName: activityName,
-            category: ActivityCategory(rawValue: categoryRaw), start: start, end: end,
-            timeZoneIdentifier: timeZoneIdentifier, energyKcal: energyKcal, distanceMeters: distanceMeters,
-            sourceBundleID: sourceBundleID
+            category: ActivityCategory(rawValue: categoryRaw), activityType: activityTypeRaw.map(ActivityType.init(rawValue:)),
+            start: start, end: end, timeZoneIdentifier: timeZoneIdentifier, energyKcal: energyKcal,
+            distanceMeters: distanceMeters, activeDuration: activeDuration, hasRoute: hasRoute, isIndoor: isIndoor,
+            startLatitude: startLatitude, startLongitude: startLongitude, sourceBundleID: sourceBundleID
         )
     }
 }
@@ -179,6 +192,36 @@ final class MindfulRecord {
     }
 }
 
+@Model
+final class DaylightRecord {
+    #Index<DaylightRecord>([\.start], [\.day])
+    @Attribute(.unique) var key: String
+    var sourceRaw: String
+    var recordID: String
+    var start: Date
+    var end: Date
+    var minutes: Double
+    var day: String
+    var sourceBundleID: String?
+
+    init(_ sample: DaylightSample) {
+        key = sample.ref.description
+        sourceRaw = sample.ref.source.rawValue
+        recordID = sample.ref.recordID
+        start = sample.start
+        end = sample.end
+        minutes = sample.minutes
+        day = sample.day.description
+        sourceBundleID = sample.sourceBundleID
+    }
+
+    var sample: DaylightSample? {
+        guard let source = DataSource(rawValue: sourceRaw), let localDay = LocalDate(isoString: day) else { return nil }
+        return DaylightSample(ref: SourceRef(source: source, recordID: recordID), start: start, end: end, minutes: minutes,
+                              day: localDay, sourceBundleID: sourceBundleID)
+    }
+}
+
 /// One journal day (`JournalEntry` as JSON). Synced through iCloud key-value storage, merged per day.
 @Model
 final class JournalEntryRecord {
@@ -204,6 +247,20 @@ final class JournalTagRecord {
     }
 
     var tag: JournalTag? { try? JSONDecoder().decode(JournalTag.self, from: payload) }
+}
+
+/// One goal (`Goal` as JSON), deleted ones as markers. Synced through iCloud key-value storage, merged by id.
+@Model
+final class GoalRecord {
+    @Attribute(.unique) var id: String
+    var payload: Data
+
+    init(_ goal: Goal) throws {
+        id = goal.id
+        payload = try JSONEncoder().encode(goal)
+    }
+
+    var goal: Goal? { try? JSONDecoder().decode(Goal.self, from: payload) }
 }
 
 @Model
@@ -269,8 +326,11 @@ final class DailyLoadRecord {
     var nightNadir: Data?
     /// nil = computed before the lowest heart rate was cached.
     var nadirVersion: Int?
+    /// nil = computed before the day's trainings were cached.
+    var trainingVersion: Int?
 
     static let currentNadirVersion = 1
+    static let currentTrainingVersion = 1
 
     init(day: LocalDate, trimp: Double, strain: Double, workoutPeaks: [Double], nadir: NightNadir?) {
         self.day = day.description
@@ -279,15 +339,36 @@ final class DailyLoadRecord {
         self.workoutPeaks = workoutPeaks
         nightNadir = nadir.flatMap { try? JSONEncoder().encode($0) }
         nadirVersion = Self.currentNadirVersion
+        trainingVersion = Self.currentTrainingVersion
     }
 
     var nadir: NightNadir? { nightNadir.flatMap { try? JSONDecoder().decode(NightNadir.self, from: $0) } }
 }
 
+/// A day's trainings, cached next to its `DailyLoadRecord` and recomputed with it.
+@Model
+final class TrainingRecord {
+    #Index<TrainingRecord>([\.day], [\.start])
+    @Attribute(.unique) var id: String
+    var day: String
+    var start: Date
+    /// `Training` as JSON.
+    var payload: Data
+
+    init(_ training: Training) throws {
+        id = training.id
+        day = training.day.description
+        start = training.start
+        payload = try JSONEncoder().encode(training)
+    }
+
+    var training: Training? { try? JSONDecoder().decode(Training.self, from: payload) }
+}
+
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
-        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self,
-        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, UploadedPackageRecord.self,
-        JournalEntryRecord.self, JournalTagRecord.self,
+        WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self, DaylightRecord.self,
+        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, TrainingRecord.self,
+        UploadedPackageRecord.self, JournalEntryRecord.self, JournalTagRecord.self, GoalRecord.self,
     ]
 }

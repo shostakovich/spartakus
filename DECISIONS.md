@@ -88,3 +88,19 @@ ring, and today's naps shorten tonight's remaining need and the bedtime.
 **Consequences.** Nights, debts and recovery values of days with naps or a mistaken night change once. The night
 history is fetched a third time (backfill v3) so stored nights get their kind. Naps don't feed baselines, the
 HRV status or regularity, and the journal's sleep-duration outcome stays the night alone.
+
+## 7. Daylight is the watch's time in daylight plus outdoor trainings between sunrise and sunset
+
+**Context.** The Apple Watch measures time in daylight only while it is worn, so rides and runs recorded by
+Garmin or Oura are missing. No device measures light for them, and the watch is often worn during the same
+training, so simply adding both would count those minutes twice.
+
+**Decision.** A day's daylight is the watch's minutes outside outdoor trainings plus, per outdoor training, the
+larger of the watch's minutes during it and its minutes between sunrise and sunset (NOAA, polar day and night
+included). A training is located at its route's start, else at the nearest training within 90 days that has one,
+else at a reference point of the time zone. Indoor trainings never count.
+
+**Consequences.** Daylight is computed, never stored or synced; every device derives it from the synced samples
+and trainings. An outdoor training counts as fully outside in daylight even under clouds, in a forest or in a
+tunnel, and twilight never counts. A training without its own route can be located wrongly when travelling, and
+the time zone's reference point can be hundreds of kilometres off, which shifts sunset by minutes.

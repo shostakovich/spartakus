@@ -8,6 +8,8 @@ struct WorkoutRoute: Hashable {
 
 struct JournalInsightsRoute: Hashable {}
 
+struct TrainingLoadRoute: Hashable {}
+
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
@@ -28,7 +30,7 @@ struct RootView: View {
                 NavigationStack { TodayView().withAppDestinations() }
             }
             Tab("Training", systemImage: "chart.bar.xaxis") {
-                NavigationStack { TrainingLoadView().withAppDestinations() }
+                NavigationStack { TrainingView().withAppDestinations() }
             }
             Tab("Trends", systemImage: "chart.line.uptrend.xyaxis") {
                 NavigationStack { TrendsView().withAppDestinations() }
@@ -49,6 +51,7 @@ extension View {
             .navigationDestination(for: SleepRoute.self) { _ in SleepDetailView() }
             .navigationDestination(for: TagRoute.self) { TagDetailView(tag: $0.tag) }
             .navigationDestination(for: JournalInsightsRoute.self) { _ in JournalInsightsView() }
+            .navigationDestination(for: TrainingLoadRoute.self) { _ in TrainingLoadView() }
     }
 }
 
@@ -119,7 +122,7 @@ struct MacRootView: View {
     private var detail: some View {
         switch area ?? .today {
         case .today: TodayView()
-        case .training: TrainingLoadView()
+        case .training: TrainingView()
         case .restingHeartRate: TrendsView(showsJournalLink: false)
         case .journal: JournalInsightsView()
         case .sleep: SleepDetailView()

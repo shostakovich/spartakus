@@ -24,8 +24,8 @@ import Testing
             guard case var .score(score) = dashboard.recovery else { return }
             score.zone = zone
             dashboard.recovery = .score(score)
-            dashboard.target.suggestion = suggestion
-            dashboard.strain.strain = dashboard.target.range.lowerBound
+            dashboard.target?.suggestion = suggestion
+            dashboard.strain?.strain = dashboard.target!.range.lowerBound
         }
     }
 
@@ -33,6 +33,8 @@ import Testing
         #expect(base.recovery.score?.zone == .green)
         #expect(base.night != nil)
         #expect(base.sleep?.bedtime != nil)
+        #expect(base.strain != nil)
+        #expect(base.target != nil)
     }
 
     @Test func anEmptyStoreWarmsUpWhileTheFirstSyncRuns() {
@@ -69,9 +71,21 @@ import Testing
     @Test func strainAboveTheTargetIsEnoughEvenOnAGreenDay() {
         let result = moment { dashboard in
             Self.zone(.green, .targetReached)(&dashboard)
-            dashboard.strain.strain = dashboard.target.range.upperBound + 0.5
+            dashboard.strain?.strain = dashboard.target!.range.upperBound + 0.5
         }
         #expect(result == .enough)
+    }
+
+    @Test func aDayWithoutAllDayHeartRateFollowsTheZoneAlone() {
+        let withoutStrain: (RecoveryZone) -> (inout Dashboard) -> Void = { zone in
+            { dashboard in
+                Self.zone(zone, .targetReached)(&dashboard)
+                dashboard.strain = nil
+                dashboard.target = nil
+            }
+        }
+        #expect(moment(withoutStrain(.red)) == .leaves)
+        #expect(moment(withoutStrain(.yellow)) == .halfPower)
     }
 
     @Test func aReachedTargetIsTheGoal() {

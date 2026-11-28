@@ -45,8 +45,9 @@ public enum IgelMoment: Hashable, Sendable {
         case .calibrating:
             return .calibrating
         case let .score(score):
-            if dashboard.strain.strain > dashboard.target.range.upperBound { return .enough }
-            switch (score.zone, dashboard.target.suggestion) {
+            // Without all-day heart rate the day has neither a strain nor a target.
+            if let strain = dashboard.strain, let target = dashboard.target, strain.strain > target.range.upperBound { return .enough }
+            switch (score.zone, dashboard.target?.suggestion) {
             case (.red, _): return .leaves
             case (_, .targetReached): return .goalReached
             case (_, .rest), (_, .activeRecovery): return .restDay

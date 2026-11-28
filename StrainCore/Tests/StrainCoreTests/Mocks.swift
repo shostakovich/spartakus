@@ -132,8 +132,11 @@ final class MockStore: CanonicalStore, @unchecked Sendable {
     let anchors = Locked<[String: SyncAnchor]>([:])
     let applied = Locked<[(String, ImportBatch)]>([])
     var deletedDays: Set<LocalDate> = []
+    var firstAllDayHeartRates: [DataSource: Date] = [:]
 
     func anchor(for importerID: String) async throws -> SyncAnchor? { anchors.current[importerID] }
+
+    func firstAllDayHeartRate(of source: DataSource) async throws -> Date? { firstAllDayHeartRates[source] }
 
     func apply(_ batch: ImportBatch, anchor: SyncAnchor, importerID: String) async throws -> Set<LocalDate> {
         applied.withValue { $0.append((importerID, batch)) }

@@ -50,9 +50,10 @@ public enum OuraMapper {
             guard let start = ISODate.parse(workout.startDatetime), let end = ISODate.parse(workout.endDatetime) else { return nil }
             return Workout(
                 ref: SourceRef(source: .ouraAPI, recordID: workout.id),
-                activityName: workout.activity, start: start, end: end,
+                activityName: workout.activity, activityType: .fromName(workout.activity), start: start, end: end,
                 timeZoneIdentifier: ISODate.timeZone(workout.startDatetime)?.identifier,
-                energyKcal: workout.calories, distanceMeters: workout.distance, sourceBundleID: bundleID
+                energyKcal: workout.calories, distanceMeters: workout.distance,
+                isIndoor: ActivityType.isIndoorName(workout.activity), sourceBundleID: bundleID
             )
         }
     }

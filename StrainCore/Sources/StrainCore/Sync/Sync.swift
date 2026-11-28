@@ -7,6 +7,7 @@ public enum RecordKind: String, Codable, Sendable, CaseIterable {
     case activity
     case vital
     case mindful
+    case daylight
 }
 
 /// Records of `sources` and `kind` inside the window that are not part of the batch get deleted.
@@ -29,36 +30,41 @@ public struct ImportBatch: Sendable, Hashable {
     public var activities: [DailyActivity]
     public var vitals: [VitalSample]
     public var mindful: [MindfulSession]
+    public var daylight: [DaylightSample]
     public var deleted: [Deletion]
     public var replacing: [ReplaceScope]
 
     public init(workouts: [Workout] = [], heartRates: [HeartRateSample] = [], nights: [NightlyRecovery] = [],
                 activities: [DailyActivity] = [], vitals: [VitalSample] = [], mindful: [MindfulSession] = [],
-                deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
+                daylight: [DaylightSample] = [], deleted: [Deletion] = [], replacing: [ReplaceScope] = []) {
         self.workouts = workouts
         self.heartRates = heartRates
         self.nights = nights
         self.activities = activities
         self.vitals = vitals
         self.mindful = mindful
+        self.daylight = daylight
         self.deleted = deleted
         self.replacing = replacing
     }
 
     public var recordCount: Int {
-        workouts.count + heartRates.count + nights.count + activities.count + vitals.count + mindful.count + deleted.count
+        workouts.count + heartRates.count + nights.count + activities.count + vitals.count + mindful.count + daylight.count + deleted.count
     }
 
-    /// Days whose vitals or mindful sessions changed. Kept apart from `affectedDays`: they reach back years and
-    /// don't change strain or load, so they only matter for day packages (and auto tags, derived on read).
-    public var vitalDays: Set<LocalDate> { Set(vitals.map(\.day) + mindful.map(\.day)) }
+    /// Days whose vitals, mindful sessions or daylight changed. Kept apart from `affectedDays`: they reach back years
+    /// and don't change strain or load, so they only matter for day packages (and values derived on read).
+    public var vitalDays: Set<LocalDate> { Set(vitals.map(\.day) + mindful.map(\.day) + daylight.map(\.day)) }
 
     public func affectedDays(in timeZone: TimeZone) -> Set<LocalDate> {
         var days = Set<LocalDate>()
         func add(_ interval: DateInterval) {
             days.formUnion(LocalDate.range(LocalDate(interval.start, in: timeZone), through: LocalDate(interval.end, in: timeZone)))
         }
-        workouts.forEach { add($0.interval) }
+        workouts.forEach {
+            add($0.interval)
+            days.insert($0.localDay(fallback: timeZone))
+        }
         heartRates.forEach { days.insert(LocalDate($0.timestamp, in: timeZone)) }
         nights.forEach { days.insert($0.night) }
         activities.forEach { days.insert($0.day) }
@@ -94,6 +100,8 @@ public protocol SourceImporter: Sendable {
 
 public protocol CanonicalStore: Sendable {
     func anchor(for importerID: String) async throws -> SyncAnchor?
+    /// The oldest stored heart rate of `source` that is not workout heart rate.
+    func firstAllDayHeartRate(of source: DataSource) async throws -> Date?
     /// Applies replace scopes, deletions and upserts atomically, then saves the anchor.
     /// Returns days touched by deleted records.
     func apply(_ batch: ImportBatch, anchor: SyncAnchor, importerID: String) async throws -> Set<LocalDate>
@@ -120,25 +128,38 @@ public actor SyncCoordinator {
         self.timeZone = timeZone
     }
 
-    /// Applies one backfill chunk of the first importer that still has one. Call repeatedly until
+    /// Applies one history chunk: nights of every importer first, then trainings. Call repeatedly until
     /// `progressed` is false; stopping in between loses nothing.
     public func backfillStep() async -> BackfillStep {
         var step = BackfillStep()
-        for importer in importers {
-            guard let backfilling = importer as? any NightBackfilling else { continue }
-            do {
-                let anchor = try await store.anchor(for: importer.id)
-                guard let result = try await backfilling.backfillChunk(since: anchor) else { continue }
-                let deletedDays = try await store.apply(result.batch, anchor: result.anchor, importerID: importer.id)
-                step.progressed = true
-                step.affectedDays = result.batch.affectedDays(in: timeZone).union(deletedDays)
-                step.reachedBack = NightBackfill.coveredFrom(result.anchor.tokens)
-                return step
-            } catch {
-                step.failures[importer.id] = Problem(error)
+        for backfill in HistoryBackfill.all {
+            for importer in importers {
+                guard let backfilling = importer as? any HistoryBackfilling else { continue }
+                do {
+                    let anchor = try await store.anchor(for: importer.id)
+                    guard var result = try await backfilling.backfillChunk(backfill, since: anchor) else { continue }
+                    result.batch.heartRates = try await withoutAllDayOverlap(result.batch.heartRates)
+                    let deletedDays = try await store.apply(result.batch, anchor: result.anchor, importerID: importer.id)
+                    step.progressed = true
+                    step.kind = backfill.kind
+                    step.affectedDays = result.batch.affectedDays(in: timeZone).union(deletedDays)
+                    step.reachedBack = backfill.coveredFrom(result.anchor.tokens)
+                    return step
+                } catch {
+                    step.failures[importer.id] = Problem(error)
+                }
             }
         }
         return step
+    }
+
+    /// Where all-day heart rate is stored, it already covers the trainings; workout heart rate there would count twice.
+    private func withoutAllDayOverlap(_ samples: [HeartRateSample]) async throws -> [HeartRateSample] {
+        var firstAllDay: [DataSource: Date] = [:]
+        for source in Set(samples.map(\.source)) {
+            firstAllDay[source] = try await store.firstAllDayHeartRate(of: source)
+        }
+        return samples.filter { sample in firstAllDay[sample.source].map { sample.timestamp < $0 } ?? true }
     }
 
     public func sync(fullResync: Bool = false) async -> SyncReport {
@@ -179,22 +200,41 @@ public struct Deletion: Hashable, Sendable {
     }
 }
 
+/// History an importer fetches after its regular sync, one chunk at a time and newest first, recording in its
+/// anchor how far back it got, so an interrupted backfill resumes where it stopped. A regular sync without
+/// anchor (first or full resync) starts with fresh tokens and so backfills again.
+///
 /// Nights reach back much further than heart rate: they are cheap (one per day) and carry resting HR and HRV
-/// for trends. Importers fetch the older ones after the regular sync, one chunk at a time and newest first,
-/// and record in their anchor how far back they got, so an interrupted backfill resumes where it stopped.
-/// A regular sync without anchor (first or full resync) starts with fresh tokens and so backfills again.
-public enum NightBackfill {
+/// for trends. Trainings first re-read the regular window, so stored ones get facts added in later versions,
+/// then go back with the heart rate inside each training.
+public struct HistoryBackfill: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable {
+        case nights
+        case trainings
+    }
+
+    public let kind: Kind
+    let tokenKey: String
+    /// Keys of earlier passes. One of them without the current key means an upgrade: the new pass then starts at
+    /// yesterday, so the records of the regular window are fetched again too (the regular sync only re-fetches
+    /// its last days).
+    let legacyTokenKeys: [String]
+    let startsWithRegularWindow: Bool
+
     /// v2: nights gained respiratory rate and SpO₂; v3: naps are kept apart from the night. Each fetches the
     /// history once more.
-    static let tokenKey = "nightsBackfilledFrom.v3"
-    /// Keys of earlier passes. One of them without the current key means an upgrade: the new pass then starts at
-    /// yesterday, so the nights of the regular window are fetched again too (the regular sync only re-fetches its
-    /// last days).
-    static let legacyTokenKeys = ["nightsBackfilledFrom", "nightsBackfilledFrom.v2"]
+    public static let nights = HistoryBackfill(kind: .nights, tokenKey: "nightsBackfilledFrom.v3",
+                                               legacyTokenKeys: ["nightsBackfilledFrom", "nightsBackfilledFrom.v2"],
+                                               startsWithRegularWindow: false)
+    /// v2: v1 could run before route access was granted and stored every training without its route.
+    public static let trainings = HistoryBackfill(kind: .trainings, tokenKey: "workoutsBackfilledFrom.v2",
+                                                  legacyTokenKeys: ["workoutsBackfilledFrom.v1"], startsWithRegularWindow: true)
+    public static let all = [nights, trainings]
 
     /// The next range to fetch, or nil when the history reaches `today − historyDays`.
-    public static func nextChunk(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int,
-                                 chunkDays: Int) -> ClosedRange<LocalDate>? {
+    public func nextChunk(tokens: [String: Data], today: LocalDate, historyDays: Int, regularHistoryDays: Int,
+                          chunkDays: Int) -> ClosedRange<LocalDate>? {
+        if rereadsRegularWindow(tokens) { return today.adding(days: -regularHistoryDays)...today }
         let target = today.adding(days: -historyDays)
         let upgraded = legacyTokenKeys.contains { tokens[$0] != nil }
         let start = upgraded ? today.adding(days: -1) : today.adding(days: -regularHistoryDays - 1)
@@ -203,11 +243,16 @@ public enum NightBackfill {
         return max(target, end.adding(days: -(chunkDays - 1)))...end
     }
 
-    public static func coveredFrom(_ tokens: [String: Data]) -> LocalDate? {
+    /// True while the next chunk is the regular window.
+    public func rereadsRegularWindow(_ tokens: [String: Data]) -> Bool {
+        startsWithRegularWindow && coveredFrom(tokens) == nil
+    }
+
+    public func coveredFrom(_ tokens: [String: Data]) -> LocalDate? {
         tokens[tokenKey].flatMap { LocalDate(isoString: String(decoding: $0, as: UTF8.self)) }
     }
 
-    public static func markCovered(_ tokens: inout [String: Data], from day: LocalDate) {
+    public func markCovered(_ tokens: inout [String: Data], from day: LocalDate) {
         tokens[tokenKey] = Data(day.description.utf8)
     }
 
@@ -216,18 +261,19 @@ public enum NightBackfill {
     }
 }
 
-/// An importer that can fetch older nights after its regular sync.
-public protocol NightBackfilling: SourceImporter {
-    /// One chunk of older nights with the anchor advanced past it, or nil when done or before the first sync.
-    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult?
+/// An importer that can fetch older nights and trainings after its regular sync.
+public protocol HistoryBackfilling: SourceImporter {
+    /// One chunk of `backfill` with the anchor advanced past it, or nil when done or before the first sync.
+    func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult?
 }
 
 public struct BackfillStep: Sendable, Hashable {
     /// False when no importer had anything left (or all that did failed).
     public var progressed = false
+    public var kind: HistoryBackfill.Kind?
     public var affectedDays: Set<LocalDate> = []
     public var failures: [String: Problem] = [:]
-    /// Oldest day covered by the importer that just ran.
+    /// Oldest day of `kind` covered by the importer that just ran.
     public var reachedBack: LocalDate?
 
     public init() {}

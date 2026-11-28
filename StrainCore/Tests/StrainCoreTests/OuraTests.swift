@@ -267,9 +267,9 @@ struct NightBackfillTests {
     @Test func chunksGoBackwardsUntilTheTarget() {
         var tokens: [String: Data] = [:]
         var chunks: [ClosedRange<LocalDate>] = []
-        while let chunk = NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) {
+        while let chunk = HistoryBackfill.nights.nextChunk(tokens: tokens, today: today, historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) {
             chunks.append(chunk)
-            NightBackfill.markCovered(&tokens, from: chunk.lowerBound)
+            HistoryBackfill.nights.markCovered(&tokens, from: chunk.lowerBound)
         }
         #expect(chunks.first?.upperBound == today.adding(days: -121))
         #expect(chunks.last?.lowerBound == today.adding(days: -1000))
@@ -278,10 +278,10 @@ struct NightBackfillTests {
             #expect(older.upperBound.adding(days: 1) == newer.lowerBound)
         }
         // Done stays done the next days; a longer history continues further back.
-        #expect(NightBackfill.nextChunk(tokens: tokens, today: today.adding(days: 30), historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) == nil)
-        #expect(NightBackfill.nextChunk(tokens: tokens, today: today, historyDays: 1200, regularHistoryDays: 120, chunkDays: 365)?.upperBound
+        #expect(HistoryBackfill.nights.nextChunk(tokens: tokens, today: today.adding(days: 30), historyDays: 1000, regularHistoryDays: 120, chunkDays: 365) == nil)
+        #expect(HistoryBackfill.nights.nextChunk(tokens: tokens, today: today, historyDays: 1200, regularHistoryDays: 120, chunkDays: 365)?.upperBound
                 == today.adding(days: -1001))
-        #expect(NightBackfill.nextChunk(tokens: [:], today: today, historyDays: 120, regularHistoryDays: 120, chunkDays: 365) == nil)
+        #expect(HistoryBackfill.nights.nextChunk(tokens: [:], today: today, historyDays: 120, regularHistoryDays: 120, chunkDays: 365) == nil)
     }
 
     func sleep(_ id: String, _ day: String) -> OuraSleep {
@@ -298,12 +298,12 @@ struct NightBackfillTests {
         let regular = try await importer.importChanges(since: SyncAnchor(tokens: ["keep": Data([1])], lastSync: Fixtures.date("2026-11-24T06:00:00Z")))
         #expect(regular.batch.nights.map(\.ref.recordID) == ["new"])
         #expect(regular.anchor.tokens["keep"] == Data([1]))
-        #expect(try await importer.backfillChunk(since: nil) == nil)
+        #expect(try await importer.backfillChunk(.nights, since: nil) == nil)
 
         var anchor = regular.anchor
         var nights: [String] = []
         var steps = 0
-        while let chunk = try await importer.backfillChunk(since: anchor) {
+        while let chunk = try await importer.backfillChunk(.nights, since: anchor) {
             nights += chunk.batch.nights.map(\.ref.recordID)
             #expect(chunk.batch.replacing.allSatisfy { $0.kind == .night && $0.sources == [.ouraAPI] })
             #expect(chunk.anchor.lastSync == anchor.lastSync)
@@ -316,7 +316,7 @@ struct NightBackfillTests {
     }
 }
 
-final class MockBackfillImporter: NightBackfilling, @unchecked Sendable {
+final class MockBackfillImporter: HistoryBackfilling, @unchecked Sendable {
     let id: String
     let chunks: Locked<[ImportResult]>
     let error: (any Error)?
@@ -331,7 +331,8 @@ final class MockBackfillImporter: NightBackfilling, @unchecked Sendable {
         ImportResult(batch: ImportBatch(), anchor: SyncAnchor(lastSync: .now))
     }
 
-    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult? {
+    func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult? {
+        guard backfill == .nights else { return nil }
         if let error { throw error }
         return chunks.withValue { $0.isEmpty ? nil : $0.removeFirst() }
     }
@@ -344,7 +345,7 @@ struct BackfillStepTests {
         let night = Fixtures.night(.ouraAPI, "2024-01-01")
         func chunk(_ from: String) -> ImportResult {
             var tokens: [String: Data] = [:]
-            NightBackfill.markCovered(&tokens, from: LocalDate(isoString: from)!)
+            HistoryBackfill.nights.markCovered(&tokens, from: LocalDate(isoString: from)!)
             return ImportResult(batch: ImportBatch(nights: [night]), anchor: SyncAnchor(tokens: tokens))
         }
         let failing = MockBackfillImporter(id: "broken", chunks: [], error: SomeError())
