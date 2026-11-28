@@ -138,7 +138,7 @@ struct HealthSettingsView: View {
             Section {
                 if model.isHealthKitAvailable {
                     if model.healthNeedsAuthorization {
-                        Text("Spartakus liest neue Werte (Puls beim Gehen, Erholungspuls, VO₂max). Dafür braucht es einmal deine Zustimmung.")
+                        Text("Spartakus liest neue Werte (Trainingsrouten). Dafür braucht es einmal deine Zustimmung.")
                             .font(.callout)
                     }
                     Button("Health-Zugriff anfragen") { Task { await model.requestHealthAccess() } }
@@ -146,7 +146,7 @@ struct HealthSettingsView: View {
                     Text("Apple Health ist auf diesem Gerät nicht verfügbar.").foregroundStyle(.secondary)
                 }
             } footer: {
-                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Atemfrequenz, Blutsauerstoff, Workouts, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max. Berechtigungen änderst du in der Health-App.")
+                Text("Gelesen werden Herzfrequenz, Ruhepuls, HRV, Schlaf, Atemfrequenz, Blutsauerstoff, Workouts mit ihren Routen, Aktivenergie, Puls beim Gehen, Erholungspuls und VO₂max. Berechtigungen änderst du in der Health-App.")
             }
         }
         .formStyle(.grouped)

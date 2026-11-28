@@ -15,6 +15,12 @@ final class WorkoutRecord {
     var timeZoneIdentifier: String?
     var energyKcal: Double?
     var distanceMeters: Double?
+    var activityTypeRaw: String?
+    var activeDuration: Double?
+    var hasRoute: Bool?
+    var isIndoor: Bool?
+    var startLatitude: Double?
+    var startLongitude: Double?
     var sourceBundleID: String?
 
     init(_ workout: Workout) {
@@ -28,6 +34,12 @@ final class WorkoutRecord {
         timeZoneIdentifier = workout.timeZoneIdentifier
         energyKcal = workout.energyKcal
         distanceMeters = workout.distanceMeters
+        activityTypeRaw = workout.activityType?.rawValue
+        activeDuration = workout.activeDuration
+        hasRoute = workout.hasRoute
+        isIndoor = workout.isIndoor
+        startLatitude = workout.startLatitude
+        startLongitude = workout.startLongitude
         sourceBundleID = workout.sourceBundleID
     }
 
@@ -35,9 +47,10 @@ final class WorkoutRecord {
         guard let source = DataSource(rawValue: sourceRaw) else { return nil }
         return Workout(
             ref: SourceRef(source: source, recordID: recordID), activityName: activityName,
-            category: ActivityCategory(rawValue: categoryRaw), start: start, end: end,
-            timeZoneIdentifier: timeZoneIdentifier, energyKcal: energyKcal, distanceMeters: distanceMeters,
-            sourceBundleID: sourceBundleID
+            category: ActivityCategory(rawValue: categoryRaw), activityType: activityTypeRaw.map(ActivityType.init(rawValue:)),
+            start: start, end: end, timeZoneIdentifier: timeZoneIdentifier, energyKcal: energyKcal,
+            distanceMeters: distanceMeters, activeDuration: activeDuration, hasRoute: hasRoute, isIndoor: isIndoor,
+            startLatitude: startLatitude, startLongitude: startLongitude, sourceBundleID: sourceBundleID
         )
     }
 }

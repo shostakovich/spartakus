@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HealthKit
 import StrainCore
@@ -18,6 +19,7 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
             HKQuantityType(.heartRate), HKQuantityType(.restingHeartRate), HKQuantityType(.heartRateVariabilitySDNN),
             HKQuantityType(.activeEnergyBurned), HKCategoryType(.sleepAnalysis), HKObjectType.workoutType(),
             HKCategoryType(.mindfulSession), HKQuantityType(.respiratoryRate), HKQuantityType(.oxygenSaturation),
+            HKSeriesType.workoutRoute(),
         ]
         return base.union(vitalTypes.map(\.type))
     }
@@ -63,7 +65,12 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         var batch = ImportBatch()
 
         let workouts = try await anchored(.workout(HKQuery.predicateForSamples(withStart: historyStart, end: nil)), key: "workout", tokens: &tokens)
-        batch.workouts = workouts.added.map(map)
+        // Routes arrive after their workout, so recent workouts are read again.
+        let recent = anchor == nil ? [] : try await samples(.workout(HKQuery.predicateForSamples(withStart: windowStart, end: nil)))
+        let deletedIDs = Set(workouts.deleted.map(\.uuid))
+        let changed = Dictionary((recent + workouts.added).map { ($0.uuid, $0) }) { _, added in added }.values
+            .filter { !deletedIDs.contains($0.uuid) }
+        for workout in changed { batch.workouts.append(await map(workout)) }
         batch.deleted += workouts.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
 
         let heartRateType = HKQuantityType(.heartRate)
@@ -234,19 +241,39 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         HealthKitSourceInfo(bundleID: sample.sourceRevision.source.bundleIdentifier, productType: sample.sourceRevision.productType)
     }
 
-    private func map(_ workout: HKWorkout) -> Workout {
+    private func map(_ workout: HKWorkout) async -> Workout {
         let info = sourceInfo(workout)
         let distanceTypes: [HKQuantityTypeIdentifier] = [.distanceWalkingRunning, .distanceCycling, .distanceSwimming, .distanceDownhillSnowSports]
         let distance = distanceTypes.lazy.compactMap { workout.statistics(for: HKQuantityType($0))?.sumQuantity()?.doubleValue(for: .meter()) }.first
+        let type = workout.workoutActivityType.activityType
+        let route = try? await routeFacts(of: workout)
         return Workout(
             ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: workout.uuid.uuidString),
-            activityName: workout.workoutActivityType.name,
-            category: workout.workoutActivityType.category,
+            activityName: type.label, category: type.category, activityType: type,
             start: workout.startDate, end: workout.endDate,
             timeZoneIdentifier: workout.metadata?[HKMetadataKeyTimeZone] as? String,
             energyKcal: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()),
-            distanceMeters: distance, sourceBundleID: info.bundleID
+            distanceMeters: distance, activeDuration: workout.duration > 0 ? workout.duration : nil,
+            hasRoute: route?.hasRoute, isIndoor: workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool,
+            startLatitude: route?.start?.latitude, startLongitude: route?.start?.longitude,
+            sourceBundleID: info.bundleID
         )
+    }
+
+    private struct RouteFacts {
+        var hasRoute: Bool
+        var start: CLLocationCoordinate2D?
+    }
+
+    /// Stops after the first location: the start is all the app needs.
+    private func routeFacts(of workout: HKWorkout) async throws -> RouteFacts {
+        let routes = try await HKSampleQueryDescriptor(predicates: [.workoutRoute(HKQuery.predicateForObjects(from: workout))],
+                                                       sortDescriptors: [], limit: 1).result(for: store)
+        guard let route = routes.first else { return RouteFacts(hasRoute: false) }
+        for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: store) {
+            return RouteFacts(hasRoute: true, start: location.coordinate)
+        }
+        return RouteFacts(hasRoute: true)
     }
 
     private func mapHeartRate(_ sample: HKQuantitySample) -> HeartRateSample {
