@@ -47,19 +47,21 @@ colour for controls, his bands are terry cloth.
 
 ## The set
 
-Nine pictures. He is an accent: one picture per screen at most, never inside a card that shows data.
+Nine pictures. He is an accent: one picture at the top of Heute, never inside a card that shows data.
 
-| File | Where in the app | Pose | Shown at | He says, for example |
+| File | Where on Heute | Pose | Shown at | He says, for example |
 |---|---|---|---|---|
-| `igel-bust` | Greeting on Heute; later the AI advisor; the Mac sidebar | Head and shoulders, facing the viewer, friendly | 56 pt | (any greeting) |
-| `igel-welcome` | First start, no data yet | Standing, right paw raised in a wave | 160 pt | "Noch keine Nacht da. Erst schlafen, dann reden wir." |
-| `igel-warmup` | Loading, the first sync | Standing, leaning to one side in a stretch, one paw over the head | 140 pt | "Ich wärme mich kurz auf." |
-| `igel-measure` | Calibration, a baseline is forming | Sitting, looking at his left wristband as if it were a watch | 140 pt | "Ich lerne dich noch kennen. Noch 5 Nächte, dann gibt es Zahlen." |
-| `igel-proud` | A reached goal | Sitting cross-legged, right arm flexed, as on the icon | 160 pt | "Ziel erreicht. Den Rest des Tages rollen wir uns ein." |
-| `igel-rest` | A rest day | Lying on his back on the towel, paws behind the head, eyes closed, content | 160 pt | "Die Woche war hart genug. Heute locker." |
-| `igel-sleep` | Bedtime | Curled up asleep on his side, the headband slipped over his eyes like a sleep mask, the towel as a blanket | 160 pt | "Winterschlaf ab 22:55." |
-| `igel-leaves` | A day with little recovery | Peeking out from under a small heap of autumn leaves, only head and paws showing | 160 pt | "Heute wie im November: Laub drüber und Ruhe." |
-| `igel-oops` | An error, no connection | Sitting, the headband askew over one eye, both paws raised in a shrug | 140 pt | "Das hat nicht geklappt. Gleich noch mal." |
+| `igel-bust` | An ordinary day; later the AI advisor | Head and shoulders, facing the viewer, friendly | 56 pt | "Gut erholt. Raus aus dem Bau, heute geht was." |
+| `igel-welcome` | No night yet, after the first sync | Standing, right paw raised in a wave | 140 pt | "Noch keine Nacht da. Erst schlafen, dann reden wir." |
+| `igel-warmup` | No night yet, while the first sync runs | Standing, leaning to one side in a stretch, one paw over the head | 140 pt | "Ich wärme mich kurz auf." |
+| `igel-measure` | Calibration, a baseline is forming | Sitting, his head tilted towards his left wristband as if it were a watch | 96 pt | "Ich lerne dich noch kennen. Noch 5 Nächte, dann gibt es Zahlen." |
+| `igel-proud` | A reached goal | Sitting cross-legged, right arm flexed, as on the icon | 96 pt | "Ziel erreicht. Den Rest des Tages rollen wir uns ein." |
+| `igel-rest` | A rest day; strain above the target | Lying on his back on the towel, paws behind the head, eyes closed, content | 96 pt | "Die Woche war hart genug. Heute locker." |
+| `igel-sleep` | From an hour before bedtime | Curled up asleep on his side, the headband slipped over his eyes like a sleep mask, the towel as a blanket | 96 pt | "Stirnband ab. Gleich ist Winterschlaf." |
+| `igel-leaves` | A red day | Peeking out from under a small heap of autumn leaves, only head and paws showing | 96 pt | "Heute wie im November: Laub drüber und Ruhe." |
+| `igel-oops` | Not in the app yet (errors) | Sitting, the headband askew over one eye, both paws raised in a shrug | – | "Das hat nicht geklappt. Gleich noch mal." |
+
+Which moment applies is decided in `IgelMoment` (`StrainCore`); the lines are in `Narrative.igelLine`.
 
 `igel-bust` is shown small. It needs big shapes: the face, the headband and the first row of spines must read at
 56 pt.

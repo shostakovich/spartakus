@@ -7,6 +7,35 @@ import StrainCore
 enum DemoMode {
     static let data: DemoData? = ProcessInfo.processInfo.arguments.contains("--demo") ? DemoData() : nil
     static var isActive: Bool { data != nil }
+    /// `--demo --empty`: the app as on its first start, with nothing to import.
+    static let isEmpty = ProcessInfo.processInfo.arguments.contains("--empty")
+    /// `--demo --igel leaves`: shows that moment of the Igel on Heute, whatever the demo day says.
+    static let igelMoment: IgelMoment? = isActive ? argument(after: "--igel").flatMap(moment) : nil
+
+    private static func argument(after flag: String) -> String? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+        return arguments[index + 1]
+    }
+
+    private static func moment(_ name: String) -> IgelMoment? {
+        switch name {
+        case "warmup": .warmUp
+        case "welcome": .welcome
+        case "waiting": .noNightYet
+        case "measure": .calibrating(missing: 5)
+        case "bedtime": .bedtime(isPast: false)
+        case "late": .bedtime(isPast: true)
+        case "enough": .enough
+        case "leaves": .leaves
+        case "proud": .goalReached
+        case "rest": .restDay
+        case "half": .halfPower
+        case "night": .greatNight(hours: 8.5)
+        case "ready": .ready
+        default: nil
+        }
+    }
 
     static func container() -> ModelContainer {
         let schema = SwiftData.Schema(PersistenceModels.models)

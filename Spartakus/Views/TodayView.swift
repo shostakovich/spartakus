@@ -99,25 +99,34 @@ struct TodayView: View {
         if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
     }
 
-    /// Today the Igel speaks first; the sentence under him stays factual.
+    /// Today the Igel speaks first; the sentence under him stays factual. Before the first night he says it all.
+    @ViewBuilder
     private func story(_ dashboard: Dashboard) -> some View {
-        let isToday = dashboard.day == model.today
-        let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
-        return VStack(alignment: .leading, spacing: 10) {
-            if isToday { IgelGreeting(line: Narrative.igelGreeting(dashboard)) }
-            Group {
-                if let bedtime {
-                    Text(Narrative.headline(dashboard.recovery) + " Heute um ")
-                        + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary)
-                        + Text(" ins Bett.")
-                } else {
-                    Text(Narrative.headline(dashboard.recovery))
-                }
-            }
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        let moment = dashboard.day == model.today ? igelMoment(dashboard) : nil
+        VStack(alignment: .leading, spacing: 10) {
+            if let moment { IgelGreeting(moment: moment) }
+            if moment != .welcome, moment != .warmUp { headline(dashboard, isToday: moment != nil) }
         }
+    }
+
+    private func headline(_ dashboard: Dashboard, isToday: Bool) -> some View {
+        let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
+        return Group {
+            if let bedtime {
+                Text(Narrative.headline(dashboard.recovery) + " Heute um ")
+                    + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary)
+                    + Text(" ins Bett.")
+            } else {
+                Text(Narrative.headline(dashboard.recovery))
+            }
+        }
+        .font(.body)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func igelMoment(_ dashboard: Dashboard) -> IgelMoment {
+        DemoMode.igelMoment ?? IgelMoment(dashboard: dashboard, now: .now, isSyncing: model.isSyncing)
     }
 
     private func narrow(_ dashboard: Dashboard) -> some View {

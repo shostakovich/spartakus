@@ -64,30 +64,22 @@ enum Narrative {
     }
 
     /// The Igel's line on Heute: a trainer with humour who likes a good night as much as a hard session.
-    static func igelGreeting(_ dashboard: Dashboard) -> String {
-        switch dashboard.recovery {
-        case .noData:
-            return "Noch keine Nacht da. Erst schlafen, dann reden wir."
-        case let .calibrating(nights, required):
-            let missing = required - nights
-            return "Ich lerne dich noch kennen. Noch \(missing == 1 ? "eine Nacht" : "\(missing) Nächte"), dann gibt es Zahlen."
-        case let .score(score):
-            if dashboard.strain.strain > dashboard.target.range.upperBound { return "Genug für heute. Stirnband ab, Füße hoch." }
-            switch (score.zone, dashboard.target.suggestion) {
-            case (.red, _):
-                return "Heute wie im November: Laub drüber und Ruhe."
-            case (_, .targetReached):
-                return "Ziel erreicht. Den Rest des Tages rollen wir uns ein."
-            case (_, .rest), (_, .activeRecovery):
-                return "Die Woche war hart genug. Heute locker."
-            case (.yellow, _):
-                return "Halbe Kraft heute. Ein Spaziergang zählt auch."
-            case (.green, _):
-                if let night = dashboard.night, (dashboard.sleepPerformance ?? 0) >= 95 {
-                    return "\(Format.hm(night.recovery.sleepDuration / 3600)) h geschlafen. Fast schon Winterschlaf. Heute darfst du ran."
-                }
-                return "Gut erholt. Raus aus dem Bau, heute geht was."
-            }
+    static func igelLine(_ moment: IgelMoment) -> String {
+        switch moment {
+        case .warmUp: "Ich wärme mich kurz auf."
+        case .welcome: "Noch keine Nacht da. Erst schlafen, dann reden wir."
+        case .noNightYet: "Deine Nacht ist noch unterwegs. Ich warte so lange."
+        case let .calibrating(missing):
+            "Ich lerne dich noch kennen. Noch \(missing == 1 ? "eine Nacht" : "\(missing) Nächte"), dann gibt es Zahlen."
+        case .bedtime(isPast: false): "Stirnband ab. Gleich ist Winterschlaf."
+        case .bedtime(isPast: true): "Jetzt aber ab in den Bau."
+        case .enough: "Genug für heute. Stirnband ab, Füße hoch."
+        case .leaves: "Heute wie im November: Laub drüber und Ruhe."
+        case .goalReached: "Ziel erreicht. Den Rest des Tages rollen wir uns ein."
+        case .restDay: "Die Woche war hart genug. Heute locker."
+        case .halfPower: "Halbe Kraft heute. Ein Spaziergang zählt auch."
+        case let .greatNight(hours): "\(Format.hm(hours)) h geschlafen. Fast schon Winterschlaf. Heute darfst du ran."
+        case .ready: "Gut erholt. Raus aus dem Bau, heute geht was."
         }
     }
 

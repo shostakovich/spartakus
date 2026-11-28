@@ -196,12 +196,18 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 
 ### The Igel
 
-- **`IgelGreeting`**: his picture at 56 pt and one line in a speech bubble, at the top of Heute, for today only.
-  The line comes from `Narrative.igelGreeting`: one sentence per state of the day, in his voice (a trainer with
-  humour who likes a good night as much as a hard session). The factual sentence under him stays factual.
-- His picture there is the cut-out bust (`Assets.xcassets/Igel.imageset`, from `design/igel/masters/igel-bust.png`)
-  on a disc in the card colour, so he and his speech bubble are one pair in both appearances.
-- The other pictures of him, and the brief and tools for making them, are in `design/igel/README.md`.
+- **`IgelGreeting`**: he and one line in a speech bubble, at the top of Heute, for today only. Which moment it is
+  comes from `IgelMoment` (in `StrainCore`, tested); `Narrative.igelLine` gives the moment its one sentence and
+  `IgelPicture` its one picture, so line and picture cannot come apart. His voice: a trainer with humour who likes
+  a good night as much as a hard session. The factual sentence under him stays factual.
+- On an ordinary day he is the bust at 56 pt, on a disc in the card colour. In a moment a pose takes the bust's
+  place, cut out on the page ground at 96 pt: calibration, a red day, a reached goal, a rest day, enough strain,
+  and from an hour before bedtime. The rings stay in the first screen of the phone.
+- Only before the first night he is large (140 pt), because Heute has nothing else to show yet: warming up while
+  the first sync runs, the welcome afterwards. Then he says it all and the factual sentence is left out.
+- Brief and system states stay the system's: progress indicators, "not found" views and alerts carry no Igel.
+- Not built yet: his moment for errors. It comes with readable error messages.
+- The pictures, and the brief and tools for making them, are in `design/igel/README.md`.
 
 ### Cards / Containers
 
@@ -232,8 +238,7 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 - Show progress as a band; keep the stripes fine and only on what is filled.
 - Lead with what a value means; the derivation is one tap away.
 - Check new work with `--demo` in both appearances, on a phone and on a wide screen.
-- Let the Igel speak once a day on Heute and in chosen moments (empty, loading, calibration, a reached goal, a
-  rest day, bedtime, errors).
+- Let the Igel speak in one place, the top of Heute, and let his pose change only with the state of the day.
 
 ### Don't:
 

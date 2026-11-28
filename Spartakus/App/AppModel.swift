@@ -110,7 +110,7 @@ final class AppModel {
     private var isSource: Bool { demo == nil && settings.deviceRole == .source }
 
     private func importers() -> [any SourceImporter] {
-        if let demo { return [DemoImporter(data: demo)] }
+        if let demo { return DemoMode.isEmpty ? [] : [DemoImporter(data: demo)] }
         guard isSource else { return cloudStore.map { [CloudImporter(remote: $0)] } ?? [] }
         var importers: [any SourceImporter] = []
         if let healthKit { importers.append(healthKit) }

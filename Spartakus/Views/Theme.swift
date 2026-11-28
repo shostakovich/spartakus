@@ -261,18 +261,14 @@ struct BandStripes: View {
 
 // MARK: The Igel
 
-/// The Igel's one line of the day, on Heute only. His picture is a crop of the app icon until cut-out art exists.
+/// The Igel and his one line, at the top of Heute, for today only.
 struct IgelGreeting: View {
-    let line: String
+    let moment: IgelMoment
 
     var body: some View {
+        let picture = IgelPicture(moment), line = Narrative.igelLine(moment)
         HStack(alignment: .top, spacing: 10) {
-            Image("Igel")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 56, height: 56)
-                .background(Color.cardFill)
-                .clipShape(Circle())
+            picture.image
             Text(line)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -283,9 +279,65 @@ struct IgelGreeting: View {
                     topLeadingRadius: 6, bottomLeadingRadius: Corner.card, bottomTrailingRadius: Corner.card,
                     topTrailingRadius: Corner.card, style: .continuous
                 ))
+                .padding(.top, picture.bubbleOffset)
         }
         .accessibilityElement()
         .accessibilityLabel("Der Igel sagt: \(line)")
+    }
+}
+
+/// His pictures. The bust is the everyday one; in a moment a pose takes its place.
+enum IgelPicture {
+    case bust, welcome, warmup, measure, proud, rest, sleep, leaves
+
+    init(_ moment: IgelMoment) {
+        self = switch moment {
+        case .warmUp: .warmup
+        case .welcome: .welcome
+        case .calibrating: .measure
+        case .bedtime: .sleep
+        case .enough, .restDay: .rest
+        case .leaves: .leaves
+        case .goalReached: .proud
+        case .noNightYet, .halfPower, .greatNight, .ready: .bust
+        }
+    }
+
+    private var asset: String {
+        switch self {
+        case .bust: "Igel"
+        case .welcome: "IgelWelcome"
+        case .warmup: "IgelWarmup"
+        case .measure: "IgelMeasure"
+        case .proud: "IgelProud"
+        case .rest: "IgelRest"
+        case .sleep: "IgelSleep"
+        case .leaves: "IgelLeaves"
+        }
+    }
+
+    /// Large only where Heute has nothing else to show yet.
+    private var size: CGFloat {
+        switch self {
+        case .bust: 56
+        case .welcome, .warmup: 140
+        default: 96
+        }
+    }
+
+    /// Moves the speech bubble down to the height of his head.
+    var bubbleOffset: CGFloat {
+        switch self {
+        case .bust: 0
+        case .welcome, .warmup: 16
+        default: 8
+        }
+    }
+
+    @ViewBuilder
+    var image: some View {
+        let picture = Image(asset).resizable().scaledToFit().frame(width: size, height: size)
+        if self == .bust { picture.background(Color.cardFill).clipShape(Circle()) } else { picture }
     }
 }
 

@@ -3,7 +3,7 @@ import Testing
 @testable import StrainCore
 
 /// Runs the demo data through the engine the way the app's store does.
-private struct DemoPipeline {
+struct DemoPipeline {
     let data: DemoData
     let engine: MetricsEngine
     let today: LocalDate

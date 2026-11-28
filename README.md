@@ -62,6 +62,12 @@ on the real data.
 
 In Xcode: *Product* → *Scheme* → *Edit Scheme…* → *Run* → *Arguments* → `--demo`.
 
+Two more arguments work together with `--demo`:
+
+- `--empty` starts the app as on its first day, with nothing to import.
+- `--igel <moment>` shows one moment of the Fitness-Igel on Heute, whatever the demo day says: `warmup`,
+  `welcome`, `waiting`, `measure`, `bedtime`, `late`, `enough`, `leaves`, `proud`, `rest`, `half`, `night`, `ready`.
+
 Demo data lives in a store in memory and in settings that start empty on every launch. In this mode the app
 creates no HealthKit, Oura, CloudKit or iCloud key-value object and leaves the Keychain alone, so nothing invented
 can reach the real data or other devices. An unsigned build runs too.
