@@ -106,6 +106,11 @@ codex exec -C <folder> --skip-git-repo-check -s workspace-write -i <folder>/refe
   The header of the run names the model; a run without the tool answers that it is unavailable and writes no file.
 - Attach `masters/igel-proud.png` next to the app icon as a second reference (`-i` twice), so that every pose is
   drawn from the same cut-out figure.
+- `tools/run-poses.sh <work folder>` does all of this for the poses in `tools/poses.txt`, one after another. It
+  asks Codex first whether the image tool is there and stops if it is not.
+
+Made so far: `igel-bust` and `igel-proud`. The seven poses in `tools/poses.txt` are still to be made; `igel-proud`
+fills about 94 % of the frame height, so check the scale of the others against it.
 - Ask Codex to copy the generated file into the folder unchanged. It arrives at 1254 × 1254 px with the figure at
   about 99 % opacity and a faint haze in the empty area.
 - `tools/finish.swift` makes the figure fully opaque, clears the haze and scales to 1024 px (or to the size given
