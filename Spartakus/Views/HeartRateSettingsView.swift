@@ -26,6 +26,7 @@ struct HeartRateSettingsView: View {
             zonesSection
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Herzfrequenz")
         .appliesMetricsChanges()
     }

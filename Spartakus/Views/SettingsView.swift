@@ -56,6 +56,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Einstellungen")
         .appliesMetricsChanges()
     }
@@ -123,6 +124,7 @@ struct ProfileSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Profil")
         .appliesMetricsChanges()
     }
@@ -150,6 +152,7 @@ struct HealthSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Apple Health")
     }
 }
@@ -182,6 +185,7 @@ struct OuraSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Oura")
         .onAppear { clientSecret = model.settings.ouraClientSecret }
         .confirmationDialog("Oura trennen?", isPresented: $confirmDisconnect) {
@@ -205,6 +209,7 @@ struct PrioritySettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Quellen-Priorität")
         .appliesMetricsChanges()
     }
@@ -234,6 +239,7 @@ struct CloudSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("iCloud")
     }
 }
@@ -266,6 +272,7 @@ struct SyncSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Synchronisierung")
     }
 
@@ -309,7 +316,7 @@ struct OptionRow<Trailing: View>: View {
         Button(action: select) {
             HStack(spacing: 12) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.brand : Color.secondary)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
@@ -340,6 +347,7 @@ private struct PriorityList: View {
                 }
                 .onMove { order.move(fromOffsets: $0, toOffset: $1) }
             }
+            .groupedOnPage()
             .navigationTitle(title)
             #if os(iOS)
             .environment(\.editMode, .constant(.active))

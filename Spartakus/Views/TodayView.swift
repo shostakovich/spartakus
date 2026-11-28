@@ -35,12 +35,6 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(alignment: .top) {
-            RadialGradient(colors: [Color(light: 0xFFF6DA, dark: 0x1F1A08), .clear], center: .top, startRadius: 0, endRadius: 420)
-                .frame(height: 360)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-        }
         .onPage()
         .navigationTitle(title)
         .refreshable { await model.sync() }
@@ -105,21 +99,25 @@ struct TodayView: View {
         if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
     }
 
+    /// Today the Igel speaks first; the sentence under him stays factual.
     private func story(_ dashboard: Dashboard) -> some View {
         let isToday = dashboard.day == model.today
         let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
-        return Group {
-            if let bedtime {
-                Text(Narrative.headline(dashboard.recovery) + " Heute um ")
-                    + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary).fontDesign(.rounded)
-                    + Text(" ins Bett.")
-            } else {
-                Text(Narrative.headline(dashboard.recovery))
+        return VStack(alignment: .leading, spacing: 10) {
+            if isToday { IgelGreeting(line: Narrative.igelGreeting(dashboard)) }
+            Group {
+                if let bedtime {
+                    Text(Narrative.headline(dashboard.recovery) + " Heute um ")
+                        + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary)
+                        + Text(" ins Bett.")
+                } else {
+                    Text(Narrative.headline(dashboard.recovery))
+                }
             }
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.body)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func narrow(_ dashboard: Dashboard) -> some View {

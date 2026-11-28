@@ -34,26 +34,22 @@ extension Color {
     static let nightTop = Color(light: 0xF1ECFF, dark: 0x241B45)
     static let nightBottom = Color(light: 0xE6DEFF, dark: 0x17132B)
     static let nightLine = Color(light: 0x6E4FE0, dark: 0x9D7BFF).opacity(0.22)
-    /// The ground of every scrolling screen and sheet.
-    static var page: Color {
-        #if os(iOS)
-        Color(uiColor: .systemGroupedBackground)
-        #else
-        Color(nsColor: .windowBackgroundColor)
-        #endif
-    }
-
-    /// Every card. The system lifts it one step on a sheet in the dark appearance.
-    static var cardFill: Color {
-        #if os(iOS)
-        Color(uiColor: .secondarySystemGroupedBackground)
-        #else
-        Color(nsColor: .controlBackgroundColor)
-        #endif
-    }
-
-    /// Tracks, icon tiles and tiles inside a card.
-    static let fill = Color(light: 0xEDEDF0, dark: 0x2C2C2E)
+    /// The ground of every screen and sheet: terry cream, the system's dark ground at night.
+    /// Cards on it, and tracks, icon tiles and tiles inside a card.
+    #if os(macOS)
+    static let page = Color(light: 0xFAF4E8, dark: 0x1E1E1E)
+    static let cardFill = Color(light: 0xFFFFFF, dark: 0x2A2A2C)
+    static let fill = Color(light: 0xF1EADC, dark: 0x3A3A3C)
+    #else
+    static let page = Color(light: 0xFAF4E8, dark: 0x000000)
+    static let cardFill = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
+    static let fill = Color(light: 0xF1EADC, dark: 0x2C2C2E)
+    #endif
+    /// Himbeer, the tint: everything that can be tapped. Set at the root; the asset's name alone stopped
+    /// working as the global accent.
+    static let brand = Color("AccentColor")
+    /// The two fine stripes of a sweatband on a filled ring or bar.
+    static let stripe = Color.white.opacity(0.7)
     static let unsure = Color(light: 0x8A8A8E, dark: 0x8E8E93)
 
     static func effect(_ value: Double, higherIsBetter: Bool = true) -> Color {
@@ -103,8 +99,30 @@ struct Panel<Content: View>: View {
 }
 
 extension View {
-    /// The grouped ground behind a scrolling screen.
+    /// The ground behind a scrolling screen.
     func onPage() -> some View { background(Color.page) }
+
+    /// A grouped form or list on the same ground instead of the system's grey.
+    func groupedOnPage() -> some View { scrollContentBackground(.hidden).background(Color.page) }
+}
+
+enum Brand {
+    /// Navigation titles in the rounded face; the rest of the app gets it from `fontDesign` at the root.
+    @MainActor static func applyAppearance() {
+        #if os(iOS)
+        let bar = UINavigationBar.appearance()
+        bar.largeTitleTextAttributes = [.font: rounded(.largeTitle, .bold)]
+        bar.titleTextAttributes = [.font: rounded(.headline, .semibold)]
+        #endif
+    }
+
+    #if os(iOS)
+    private static func rounded(_ style: UIFont.TextStyle, _ weight: UIFont.Weight) -> UIFont {
+        let base = UIFont.preferredFont(forTextStyle: style).fontDescriptor
+            .addingAttributes([.traits: [UIFontDescriptor.TraitKey.weight: weight]])
+        return UIFont(descriptor: base.withDesign(.rounded) ?? base, size: 0)
+    }
+    #endif
 }
 
 /// Title left, detail right, on one baseline.
@@ -195,9 +213,10 @@ struct RingArc: Shape {
     }
 }
 
+/// A ring as a sweatband: a flat band in the measure's colour with two fine stripes along the filled part.
 struct MetricRing<Center: View>: View {
     let progress: Double
-    let colors: [Color]
+    let color: Color
     var track: Color
     var size: CGFloat = 104
     var lineWidth: CGFloat = 11
@@ -207,19 +226,65 @@ struct MetricRing<Center: View>: View {
     @ViewBuilder var center: Center
 
     var body: some View {
+        let end = min(1, progress)
         ZStack {
             Circle().stroke(track, lineWidth: lineWidth).padding(lineWidth / 2)
             if let target {
                 Hatch(color: targetColor.opacity(0.7), spacing: 3.6, lineWidth: 1.3)
                     .mask(RingArc(start: target.lowerBound, end: target.upperBound).stroke(lineWidth: lineWidth).padding(lineWidth / 2))
             }
-            RingArc(start: 0, end: max(0.002, min(1, progress)))
-                .stroke(AngularGradient(colors: colors, center: .center, startAngle: .degrees(-90), endAngle: .degrees(270)),
-                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                .padding(lineWidth / 2)
+            if end > 0 {
+                RingArc(start: 0, end: end)
+                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .padding(lineWidth / 2)
+                ForEach([-1.0, 1.0], id: \.self) { side in
+                    RingArc(start: 0, end: end)
+                        .stroke(Color.stripe, style: StrokeStyle(lineWidth: lineWidth * 0.1, lineCap: .round))
+                        .padding(lineWidth / 2 + side * lineWidth * 0.2)
+                }
+            }
             center
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// The same two stripes on a straight band.
+struct BandStripes: View {
+    var body: some View {
+        VStack(spacing: 2.6) {
+            Color.stripe.frame(height: 1.1)
+            Color.stripe.frame(height: 1.1)
+        }
+    }
+}
+
+// MARK: The Igel
+
+/// The Igel's one line of the day, on Heute only. His picture is a crop of the app icon until cut-out art exists.
+struct IgelGreeting: View {
+    let line: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image("Igel")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 56, height: 56)
+                .clipShape(Circle())
+            Text(line)
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background(Color.cardFill, in: UnevenRoundedRectangle(
+                    topLeadingRadius: 6, bottomLeadingRadius: Corner.card, bottomTrailingRadius: Corner.card,
+                    topTrailingRadius: Corner.card, style: .continuous
+                ))
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Der Igel sagt: \(line)")
     }
 }
 

@@ -171,6 +171,7 @@ private struct MergeSheet: View {
             .overlay {
                 if candidates.isEmpty { ContentUnavailableView("Keine weiteren Workouts an diesem Tag", systemImage: "figure.walk") }
             }
+            .groupedOnPage()
             .navigationTitle("Zusammenführen")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }

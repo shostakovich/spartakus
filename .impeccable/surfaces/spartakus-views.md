@@ -12,28 +12,31 @@ Scope: every screen of the app on iPhone, iPad and Mac. Mode: Operate.
 Job: in the morning, know how recovered you are, how much to do today and when to go to bed; after training and
 for the journal, find the one answer each screen is for without reading explanations.
 
-Untouched: navigation and controls are the system's. Unresolved: the Igel's name and his look inside the app;
-the colour of medication phases (orange today, the same hue as "worse").
+Untouched: navigation and controls are the system's. Unresolved: the Igel's name and his final picture (the
+greeting uses a crop of the app icon until cut-out art exists); the colour of medication phases.
 
 ## Direction contract
 
-THESIS: A native instrument in which saturated colour belongs to the three measures alone; the brand arrives as
-one raspberry tint taken from the Igel's sweatband and as the Igel himself, a coach who shows up in chosen
-moments. It refuses the fitness default of black with neon and a wall of hero numbers.
+THESIS: The app wears what the Igel wears. Terry cloth and sweatbands of 1980s aerobics give it a warm ground, a
+soft rounded voice and one sign: progress is a striped sweatband. It refuses the fitness default of black with
+neon and a wall of hero numbers. Robert chose it with a limit: "vorsichtig mit dem Gag-Faktor. Es darf relativ
+clean sein. Zu viel ist nicht gewünscht."
 
-OWN-WORLD: the system's grouped ground; one card everywhere (22 pt continuous corners, 16 pt padding, no shadow);
-SF with rounded numerals for every measured number; Recovery green, yellow and red, Strain blue and Schlaf violet
-only as ring, bar and dot, while text stays in label colours; the tint Himbeer for everything that can be tapped;
-one ornament, the three sweatband stripes in teal, cream and raspberry.
+OWN-WORLD: a terry-cream ground (the system's dark ground in the dark appearance), white cards with 22 pt corners and
+no shadow, SF Rounded for titles, sentences and every number, the tint Himbeer from the headband for everything
+tappable, Recovery green, Strain blue and Schlaf violet as flat bands. The one signature: two fine light stripes
+run along the filled part of every ring and of the target bar, like the stripes of a sweatband. No stitching, no
+texture, no second ornament.
 
-STORY: the user opens Heute, reads the Igel's one line and the factual sentence under it, sees three rings and
+STORY: the user opens Heute, reads the Igel's one line and the factual sentence under it, sees three bands and
 knows the day. Every other screen answers one question at its top.
 
-FIRST VIEWPORT: day picker and sync in the bar, the large title, the Igel's greeting with his picture at 40 pt,
-the factual sentence, three rings of 104 pt in one row, the sleep line, the journal row. Primary action: the
-journal row.
+FIRST VIEWPORT: day picker and sync in the bar, the large rounded title, the Igel at 56 pt with a speech bubble,
+the factual sentence, three striped rings of 104 pt in one row, the sleep line, the journal row. Primary action:
+the journal row.
 
-FORM: seed: none (pinned) "Himbeer, so bauen"; "ein einheitliches Design um den Fitness Igel. Es soll Spaß
-machen, aber nativ aussehen"; "Der Igel ist ein Akzent, Bedienbarkeit geht vor".
+FORM: Frottee & Stirnband, position 3 of 7 on the grounded list; seed:53dbe81cecadee21. Raised by the declined
+hands: the same measure keeps the same scale on every screen; a state changes a row's style, never its place;
+detail shows only on what is tapped; one graphic owns each screen.
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance

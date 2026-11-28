@@ -20,6 +20,7 @@ struct SpartakusApp: App {
         let model = demo.map { AppModel(container: container, settings: .demo($0), demo: $0) } ?? AppModel(container: container)
         _model = State(initialValue: model)
         PushRouter.model = model
+        Brand.applyAppearance()
         // Background launches (HealthKit delivery, background tasks) may never show a window, so the
         // handlers are registered here and not in the view's task.
         BackgroundScheduler.register(model: model)
@@ -39,6 +40,8 @@ struct SpartakusApp: App {
         #if os(macOS)
         Settings {
             NavigationStack { SettingsView() }
+                .fontDesign(.rounded)
+                .tint(.brand)
                 .environment(model)
                 .modelContainer(container)
                 .frame(minWidth: 520, minHeight: 560)

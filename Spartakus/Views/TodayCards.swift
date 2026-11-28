@@ -47,7 +47,7 @@ struct TodayRings: View {
     private var strain: some View {
         let range = dashboard.target.range
         return titled("Strain") {
-            MetricRing(progress: dashboard.strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
+            MetricRing(progress: dashboard.strain.strain / StrainScale.maximum, color: .strain, track: Color.strain.opacity(0.18),
                        size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
                 number(Format.strain(dashboard.strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
             }
@@ -57,7 +57,7 @@ struct TodayRings: View {
 
     private var sleep: some View {
         titled("Schlaf") {
-            MetricRing(progress: (dashboard.sleepPerformance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.18), size: size) {
+            MetricRing(progress: (dashboard.sleepPerformance ?? 0) / 100, color: .sleep, track: Color.sleep.opacity(0.18), size: size) {
                 number(dashboard.sleepPerformance.map { "\(Int($0.rounded()))" } ?? "–", unit: dashboard.sleepPerformance == nil ? nil : "%",
                        caption: dashboard.night.map { "\(Format.hm($0.recovery.sleepDuration / 3600)) h" })
             }
@@ -98,15 +98,15 @@ struct RecoveryRing: View {
         switch recovery {
         case let .score(score):
             let color = Color.recovery(score.zone).opacity(reserved ? 0.45 : 1)
-            MetricRing(progress: score.value / 100, colors: [color.opacity(0.75), color], track: color.opacity(0.24), size: size) {
+            MetricRing(progress: score.value / 100, color: color, track: color.opacity(0.24), size: size) {
                 RingNumber(value: "\(Int(score.value.rounded()))", unit: "%", caption: reserved ? "Vorbehalt" : nil, size: size)
             }
         case let .calibrating(nights, required):
-            MetricRing(progress: Double(nights) / Double(required), colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
+            MetricRing(progress: Double(nights) / Double(required), color: .gray, track: .gray.opacity(0.2), size: size) {
                 RingNumber(value: "\(nights)/\(required)", caption: "Kalibrierung", size: size)
             }
         case .noData:
-            MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
+            MetricRing(progress: 0, color: .gray, track: .gray.opacity(0.2), size: size) {
                 RingNumber(value: "–", caption: "Keine Nacht", size: size)
             }
         }
@@ -369,7 +369,8 @@ struct StrainTargetCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.strain, lineWidth: 1))
                         .frame(width: x(range.upperBound) - x(range.lowerBound), height: 24)
                         .offset(x: x(range.lowerBound))
-                    Capsule().fill(LinearGradient(colors: [.strainLight, .strain], startPoint: .leading, endPoint: .trailing))
+                    Capsule().fill(Color.strain)
+                        .overlay(BandStripes().padding(.horizontal, 5))
                         .frame(width: max(10, x(strain)), height: 10)
                     RoundedRectangle(cornerRadius: 2).fill(Color.primary).frame(width: 4, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.cardFill, lineWidth: 1))

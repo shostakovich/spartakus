@@ -63,6 +63,32 @@ enum Narrative {
         }
     }
 
+    /// The Igel's line on Heute: a trainer with humour who likes a good night as much as a hard session.
+    static func igelGreeting(_ dashboard: Dashboard) -> String {
+        switch dashboard.recovery {
+        case .noData:
+            return "Noch keine Nacht da. Erst schlafen, dann reden wir."
+        case let .calibrating(nights, required):
+            let missing = required - nights
+            return "Ich lerne dich noch kennen. Noch \(missing == 1 ? "eine Nacht" : "\(missing) Nächte"), dann gibt es Zahlen."
+        case let .score(score):
+            let strain = dashboard.strain.strain, target = dashboard.target.range
+            if strain > target.upperBound { return "Genug für heute. Stirnband ab, Füße hoch." }
+            if strain >= target.lowerBound { return "Ziel erreicht. Den Rest des Tages rollen wir uns ein." }
+            switch score.zone {
+            case .red:
+                return "Heute wie im November: Laub drüber und Ruhe."
+            case .yellow:
+                return "Halbe Kraft heute. Ein Spaziergang zählt auch."
+            case .green:
+                if let night = dashboard.night, (dashboard.sleepPerformance ?? 0) >= 95 {
+                    return "\(Format.hm(night.recovery.sleepDuration / 3600)) h geschlafen. Fast schon Winterschlaf. Heute darfst du ran."
+                }
+                return "Gut erholt. Raus aus dem Bau, heute geht was."
+            }
+        }
+    }
+
     static func contributorName(_ contributor: RecoveryContributor) -> String {
         switch contributor {
         case .hrvBalance: "HRV-Status"

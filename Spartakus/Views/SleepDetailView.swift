@@ -52,7 +52,7 @@ struct SleepDetailView: View {
     private func header(_ dashboard: Dashboard, _ sleep: SleepSummary) -> some View {
         VStack(spacing: 6) {
             Text("Nacht auf \(Format.mediumDate(dashboard.day))").font(.subheadline).foregroundStyle(.secondary)
-            MetricRing(progress: (sleep.performance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.16),
+            MetricRing(progress: (sleep.performance ?? 0) / 100, color: .sleep, track: Color.sleep.opacity(0.16),
                        size: 196, lineWidth: 18) {
                 VStack(spacing: 2) {
                     Text(sleep.totalSleptHours.map { Format.hm($0) } ?? "–")
@@ -525,6 +525,7 @@ struct SleepExplanationView: View {
                     Text("Der Schlaf-Anteil der Recovery vergleicht mit dem Bedarf genau dieser Nacht, deshalb können sich frühere Werte nachträglich ändern.")
                 }
             }
+            .groupedOnPage()
             .navigationTitle("So wird gerechnet")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
