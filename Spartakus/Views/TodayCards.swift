@@ -31,7 +31,7 @@ struct TodayRings: View {
             ring()
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
             if title == "Recovery", dashboard.phase?.isBetaBlocker == true {
-                PhaseLabel(text: "Betablocker").lineLimit(1).minimumScaleFactor(0.5).padding(.top, -4)
+                PhaseLabel(text: "Betablocker").lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge).padding(.top, -4)
             }
         }
         .frame(maxWidth: .infinity)
