@@ -5,6 +5,7 @@ import StrainCore
 /// Contributors, HRV status, night vitals and the last seven nights.
 struct RecoveryDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -38,7 +39,11 @@ struct RecoveryDetailView: View {
     }
 
     private func header(_ dashboard: Dashboard) -> some View {
-        HStack(alignment: .center, spacing: 16) {
+        // At accessibility sizes the words go under the ring instead of into a narrow column beside it.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
+        return layout {
             RecoveryRing(recovery: dashboard.recovery).accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline(dashboard.recovery)).font(.title3.bold())
@@ -106,42 +111,68 @@ struct RecoveryDetailView: View {
                     AreaMark(x: .value("Tag", date), yStart: .value("Unten", status.lowerMs), yEnd: .value("Oben", status.upperMs))
                         .foregroundStyle(Color.vitalsBand)
                     LineMark(x: .value("Tag", date), y: .value("7 Nächte", status.meanMs))
-                        .foregroundStyle(Color.green)
-                        .lineStyle(StrokeStyle(lineWidth: 2.5))
+                        .foregroundStyle(Color.reading)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 }
             }
             .chartYScale(domain: .automatic(includesZero: false))
             .chartYAxis { AxisMarks(position: .trailing) }
             .frame(height: 140)
+            .accessibilityElement()
+            .accessibilityLabel("HRV, Schnitt über 7 Nächte, gegen deinen Bereich")
+            .accessibilityValue("zuletzt \(Int(latest.meanMs.rounded())) ms, Bereich \(Int(latest.lowerMs.rounded())) bis \(Int(latest.upperMs.rounded())) ms")
             Text(Narrative.hrvStatusSentence(latest)).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 
+    /// Recovery per night as bars in its zone colours, so a bad night stands out without reading; the readings
+    /// behind it in a table underneath.
     private func history(_ dashboard: Dashboard) -> some View {
-        Panel(spacing: 8) {
+        let nights = dashboard.recentNights.sorted { $0.day < $1.day }
+        return Panel(spacing: 8) {
             Text("Letzte 7 Nächte").font(.headline)
+            Chart {
+                ForEach(nights, id: \.day) { entry in
+                    if let score = entry.recovery.score {
+                        BarMark(x: .value("Nacht", Format.weekday(entry.day, abbreviated: true)), y: .value("Recovery", score.value), width: .ratio(0.55))
+                            .foregroundStyle(Color.recovery(score.zone))
+                            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
+                            .annotation(position: .top, spacing: 3) {
+                                Text("\(Int(score.value.rounded()))").font(.caption.weight(.semibold)).monospacedDigit()
+                            }
+                    }
+                }
+            }
+            .chartXScale(domain: nights.map { Format.weekday($0.day, abbreviated: true) })
+            .chartYScale(domain: 0...100)
+            .chartYAxis(.hidden)
+            .frame(height: 120)
+            .accessibilityElement()
+            .accessibilityLabel("Recovery der letzten 7 Nächte")
+            .accessibilityValue(nights.map { entry in
+                "\(Format.weekday(entry.day)) \(entry.recovery.score.map { "\(Int($0.value.rounded()))" } ?? "keine")"
+            }.joined(separator: ", "))
             Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text("Nacht").gridColumnAlignment(.leading)
-                    Text("Rec.")
-                    Text("HRV")
-                    Text("Puls")
-                    Text("Schlaf")
+                    Text("HRV ms")
+                    Text("Puls bpm")
+                    Text("Schlaf h")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 Divider()
                 ForEach(dashboard.recentNights, id: \.day) { entry in
                     GridRow {
-                        Text(Format.shortDay(entry.day)).gridColumnAlignment(.leading)
-                        recoveryCell(entry.recovery)
+                        Text(Format.shortDay(entry.day)).gridColumnAlignment(.leading).lineLimit(1)
                         Text(entry.night?.recovery.hrv.map { "\(Int($0.rounded()))" } ?? "–")
                         Text(entry.night?.recovery.lowestHeartRate.map { "\(Int($0.rounded()))" } ?? "–")
-                        Text(entry.night.map { Format.duration($0.recovery.sleepDuration) } ?? "–")
+                        Text(entry.night.map { Format.hm($0.recovery.sleepDuration / 3600) } ?? "–")
                     }
                     .font(.subheadline.monospacedDigit())
                 }
             }
+            .padding(.top, 4)
         }
     }
 
@@ -151,27 +182,14 @@ struct RecoveryDetailView: View {
         let recovery = model.dayVitals[.heartRateRecovery]
         return VStack(alignment: .leading, spacing: 8) {
             Text("Weitere Werte").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+            TileGrid {
                 MetricTile(title: "Erholungspuls", value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
                            detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
                            detail: walking?.baseline.map { "Grundlinie \(Int($0.rounded())) bpm" })
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
-                           detail: dashboard.strain.map { "TRIMP \(Int($0.trimp.rounded()))" })
+                           detail: dashboard.strain.map { "Anstrengung \(Int($0.trimp.rounded()))" })
             }
-        }
-    }
-
-    @ViewBuilder
-    private func recoveryCell(_ recovery: RecoveryResult) -> some View {
-        switch recovery {
-        case let .score(score):
-            HStack(spacing: 5) {
-                Circle().fill(Color.recovery(score.zone)).frame(width: 8, height: 8)
-                Text("\(Int(score.value.rounded()))").bold()
-            }
-        case .calibrating: Text("…").foregroundStyle(.secondary)
-        case .noData: Text("–").foregroundStyle(.secondary)
         }
     }
 }

@@ -65,6 +65,22 @@ struct DemoPipeline {
 struct DemoDataTests {
     private let pipeline = DemoPipeline()
 
+    /// `--demo --jump`: a beta blocker four nights old and not entered shows as a resting heart rate jump down;
+    /// the regular demo, whose phase is entered, shows none.
+    @Test func aFreshBetaBlockerShowsAsAJump() throws {
+        let now = Fixtures.date("2026-11-28T12:30:00+01:00")
+        let today = LocalDate(now, in: Fixtures.berlin)
+        let fresh = DemoData(now: now, timeZone: Fixtures.berlin, betaBlockerDays: 4)
+        var settings = fresh.settings
+        settings.medication.phases = []
+        let engine = MetricsEngine(settings: settings, timeZone: Fixtures.berlin)
+        let jump = try #require(engine.restingHeartRateJump(nights: engine.resolvedNights(fresh.batch.nights), asOf: today))
+        #expect(jump.delta < -5)
+
+        let regular = pipeline.engine.restingHeartRateJump(nights: pipeline.engine.resolvedNights(pipeline.data.batch.nights), asOf: pipeline.today)
+        #expect(regular == nil)
+    }
+
     @Test func todayHasEverythingHeuteShows() throws {
         let dashboard = pipeline.dashboard
 

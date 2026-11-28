@@ -13,7 +13,8 @@ Job: in the morning, know how recovered you are, how much to do today and when t
 for the journal, find the one answer each screen is for without reading explanations.
 
 Untouched: navigation and controls are the system's. Unresolved: the Igel's name. His pictures are still to be made
-after `design/igel/README.md`; the greeting uses a crop of the app icon until then; the colour of medication phases.
+after `design/igel/README.md`; the greeting uses a crop of the app icon until then. Resolved 2026-11-28: medication phases are neutral grey and
+hatched; heart-rate zones are Strain blue in five steps.
 
 ## Direction contract
 

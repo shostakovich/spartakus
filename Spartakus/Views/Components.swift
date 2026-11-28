@@ -17,10 +17,25 @@ extension Color {
     static func acwr(_ band: ACWRBand?) -> Color {
         switch band {
         case .sweetSpot: .green
-        case .low: .blue
+        case .low: .unsure
         case .caution: .yellow
         case .high: .red
         case nil: .gray
+        }
+    }
+}
+
+/// The grid for `MetricTile`s: as many columns as fit, one column at accessibility text sizes so a value never
+/// breaks between number and unit.
+struct TileGrid<Content: View>: View {
+    /// Two columns on a phone, four in the width of a detail page on the Mac or the iPad.
+    var minimum: CGFloat = 130
+    @ViewBuilder var content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 280 : minimum), spacing: 12)], spacing: 12) {
+            content
         }
     }
 }
@@ -53,7 +68,7 @@ struct SourceBadge: View {
             .font(.caption2.weight(.semibold))
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(source.color.opacity(0.18), in: Capsule())
+            .background(Color.primary.opacity(0.07), in: Capsule())
     }
 }
 
@@ -70,15 +85,6 @@ extension DataSource {
         }
     }
 
-    var color: Color {
-        switch self {
-        case .garminAPI, .garminViaHealthKit: .teal
-        case .appleWatch: .pink
-        case .whoopViaHealthKit: .yellow
-        case .ouraAPI, .ouraViaHealthKit: .indigo
-        case .otherHealthKit: .orange
-        }
-    }
 }
 
 extension ActivityCategory {
@@ -173,8 +179,9 @@ enum Format {
 // MARK: Medication
 
 extension Color {
-    /// Beta-blocker phases: bands, labels, banners.
-    static let medication = Color.orange
+    /// Medication phases: bands, labels, banners. A phase is context, not a verdict, so it is neutral and its
+    /// bands are hatched; orange stays with "worse".
+    static let medication = Color.unsure
 }
 
 extension MedicationKind {

@@ -31,50 +31,65 @@ struct TrainingLoadView: View {
             .frame(maxWidth: .infinity)
         }
         .onPage()
-        .navigationTitle("Training")
+        .navigationTitle("Trainingsbelastung")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
 
     private var chart: some View {
         Panel(spacing: 8) {
-            Text("Tages-Strain & Fitness").font(.headline)
+            PanelHeader(title: "Tages-Strain, Fitness und Ermüdung", detail: nil)
             Chart {
                 ForEach(points, id: \.day) { point in
                     BarMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
                             y: .value("Strain", model.dailyStrain[point.day] ?? scale.strain(fromTRIMP: point.trimp)))
-                        .foregroundStyle(Color.strain.opacity(0.7))
+                        .foregroundStyle(Color.strain.opacity(0.45))
                 }
                 ForEach(points, id: \.day) { point in
                     LineMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
                              y: .value("Fitness", scale.strain(fromTRIMP: point.ctl)))
                         .foregroundStyle(by: .value("Reihe", "Fitness"))
+                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
                         .interpolationMethod(.monotone)
                     LineMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
                              y: .value("Ermüdung", scale.strain(fromTRIMP: point.atl)))
                         .foregroundStyle(by: .value("Reihe", "Ermüdung"))
                         .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                        .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [4, 3]))
                 }
             }
-            .chartForegroundStyleScale(["Fitness": Color.green, "Ermüdung": Color.orange])
+            .chartForegroundStyleScale(["Fitness": Color.reading, "Ermüdung": Color.secondary])
             .chartYScale(domain: 0...21)
             .frame(height: 240)
-            Text("Fitness und Ermüdung als Strain-Äquivalent eines durchschnittlichen Tages.").font(.caption2).foregroundStyle(.secondary)
+            .accessibilityElement()
+            .accessibilityLabel("Tages-Strain als Balken, Fitness und Ermüdung als Linien, alles in Strain")
+            .accessibilityValue(points.last.map { "zuletzt Fitness \(strain($0.ctl)), Ermüdung \(strain($0.atl))" } ?? "")
+            Text("Fitness und Ermüdung in Strain: so viel, wie ein üblicher Tag der letzten 6 Wochen bzw. 7 Tage war.")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
+    /// Fitness and fatigue on the chart's scale, so the tiles and the lines say the same number.
+    private func strain(_ trimp: Double) -> String { Format.strain(scale.strain(fromTRIMP: trimp)) }
+
     private func loadCards(_ point: TrainingLoadPoint) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            MetricTile(title: "Fitness (CTL)", value: "\(Int(point.ctl.rounded()))", detail: "42-Tage-Schnitt", dot: .green)
-            MetricTile(title: "Ermüdung (ATL)", value: "\(Int(point.atl.rounded()))", detail: "7-Tage-Schnitt", dot: .orange)
-            MetricTile(title: "Form (TSB)", value: Format.minus(Format.signed(point.tsb, digits: 0)),
-                       detail: point.tsb >= 0 ? "Erholt" : "Ermüdet", dot: point.tsb >= -10 ? .green : (point.tsb >= -30 ? .yellow : .red))
+        let form = scale.strain(fromTRIMP: point.ctl) - scale.strain(fromTRIMP: point.atl)
+        return TileGrid {
+            MetricTile(title: "Fitness", value: strain(point.ctl), detail: "üblicher Tag, 6 Wochen", dot: .reading)
+            MetricTile(title: "Ermüdung", value: strain(point.atl), detail: "üblicher Tag, 7 Tage", dot: .secondary)
+            MetricTile(title: "Form", value: Format.minus(Format.signed(form)),
+                       detail: "\(form >= 0 ? "erholt" : "ermüdet") · Fitness − Ermüdung")
         }
     }
 
     private func acwrCard(_ point: TrainingLoadPoint) -> some View {
         Panel(spacing: 8) {
-            HStack {
-                Text("Akut/Chronisch (ACWR)").font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Aktivitätsbalance").font(.headline)
+                    Text("letzte 7 gegen letzte 28 Tage").font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
                 if let ratio = point.acwr {
                     Text(ratio.formatted(.number.precision(.fractionLength(2)))).font(.title3.bold()).fontDesign(.rounded).monospacedDigit()
@@ -86,7 +101,7 @@ struct TrainingLoadView: View {
             } else {
                 Text("Noch zu wenig Verlauf (mind. 3 Wochen).").foregroundStyle(.secondary)
             }
-            Text("< 0,8 niedrig · 0,8–1,3 optimal · 1,3–1,5 Vorsicht · > 1,5 hoch").font(.caption2).foregroundStyle(.secondary)
+            Text("unter 0,8 niedrig · 0,8–1,3 optimal · 1,3–1,5 Vorsicht · über 1,5 hoch").font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -99,16 +114,39 @@ struct TrainingLoadView: View {
         }
     }
 
+    /// The load target as a band, like every other progress in the app.
     private func weeklyCard(_ goal: WeeklyLoadGoal) -> some View {
-        Panel(spacing: 8) {
-            HStack {
-                Text("Belastungsziel").font(.headline)
-                Spacer()
-                Text("\(Int(goal.load.rounded())) / \(Int(goal.target.rounded())) TRIMP").font(.subheadline.monospacedDigit())
+        let more = Int(((model.settings.metrics.load.weeklyProgression - 1) * 100).rounded())
+        return Panel(spacing: 8) {
+            PanelHeader(title: "Belastungsziel", detail: "diese Woche")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(Int((goal.progress * 100).rounded())) %").font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
+                Text("\(Format.number(goal.load)) von \(Format.number(goal.target)) Anstrengung").font(.subheadline).foregroundStyle(.secondary)
             }
-            ProgressView(value: min(goal.progress, 1)).tint(goal.progress > 1.15 ? .orange : .strain)
-            Text("Abgeleitet: 7 × Fitness × \(model.settings.metrics.load.weeklyProgression.formatted()) – progressive Steigerung.")
-                .font(.caption2).foregroundStyle(.secondary)
+            LoadBand(fraction: goal.progress)
+            Text("Deine übliche Woche plus \(more) %, abgeleitet aus deiner Fitness.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Progress as the app's striped band; past the end it stays full.
+struct LoadBand: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.fill)
+                if fraction > 0 {
+                    Capsule().fill(Color.strain)
+                        .overlay(BandStripes().padding(.horizontal, 6))
+                        .clipShape(Capsule())
+                        .frame(width: max(12, proxy.size.width * min(1, fraction)))
+                }
+            }
+        }
+        .frame(height: 12)
+        .accessibilityElement()
+        .accessibilityLabel("\(Int((fraction * 100).rounded())) Prozent")
     }
 }

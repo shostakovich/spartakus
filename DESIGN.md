@@ -34,10 +34,30 @@ colors:
   help-dark: "#56B4E9"
   help-text: "#1F6FA8"
   help-text-dark: "#8DCFF2"
+  zone-1: "#8FB6F8"
+  zone-2: "#5F98F6"
+  zone-3: "#2F7BF6"
+  zone-4: "#1F5FD0"
+  zone-5: "#163F8F"
+  zone-1-dark: "#36609F"
+  zone-2-dark: "#4278DA"
+  zone-3-dark: "#5C95F7"
+  zone-4-dark: "#8DB7FF"
+  zone-5-dark: "#C2D9FF"
+  sport-1: "#2F7BF6"
+  sport-2: "#12A39A"
+  sport-3: "#B4782C"
+  sport-1-dark: "#4D88EC"
+  sport-2-dark: "#1E9A91"
+  sport-3-dark: "#B07F3B"
+  normal-range: "#E8DFCB"
+  normal-range-dark: "#3A3A3C"
+  medication: "#8A8A8E"
+  medication-dark: "#8E8E93"
 typography:
   value-hero:
     fontFamily: "SF Pro Rounded"
-    fontSize: "52pt"
+    fontSize: "28pt"
     fontWeight: 700
   value-large:
     fontFamily: "SF Pro Rounded"
@@ -135,13 +155,37 @@ All colours live in `Theme.swift`, `Components.swift` and the asset `AccentColor
 - **Worse and better**: orange `harm` and blue `help`; they differ in lightness too.
 - **Contributor levels**: green, teal, yellow, orange, as a bar.
 
+### Charts
+
+Every chart colour has one role, set in `Theme.swift` (`// MARK: Chart roles`). Recovery's zones, Schlaf violet
+and harm and help are reserved. Strain blue is shared on purpose with what Strain is made of: the zones, and in the
+training charts the current period and the most frequent sport. Known overlap: the second sport's teal is close to
+the contributor level "Gut"; they never share a card.
+
+- **Readings are ink** (`Color.reading`): heart rate in a training, in the night and over months, HRV, the night
+  vitals. They are measurements, not verdicts; the verdict sits in a dot or a word beside them.
+- **A personal normal range** behind a reading is `normal-range`, a step darker than the fill.
+- **Heart-rate zones 1 to 5** are Strain blue in five steps (`Color.zone(_:)`), light to deep, dim to bright in the
+  dark: zones are intensity, and they are what Strain is made of. The training's heart-rate chart puts them as
+  bands behind the ink line, on a scale from zone 1 to the max heart rate, the same on every training; the time
+  in each zone is a band under it in the same ramp, with its bpm range. An empty zone shows only its track.
+- **Sports** in the training charts keep a slot by how often the user does them over the whole history
+  (`Color.sportSlots`: blue, teal, ochre), never by their rank in the period shown; everything else is
+  "Andere" in grey, the compared period a lighter grey beside the bar.
+- **Medication phases** are context, not a verdict: neutral grey, hatched behind a chart (`PhaseHatch`).
+- The zone ramp is validated as an ordinal ramp and the sport slots as categorical (CVD and normal-vision
+  separation, contrast) on the card in both appearances and on the Mac.
+
 ### Named Rules
 
-- **Colour is never the text.** A status colour sits in a ring, a bar or a dot (`LegendDot`); the word next to it
-  keeps a label colour.
+- **Colour is never the text.** A status colour (Recovery's zones, contributor levels, zones, sports) sits in a
+  ring, a bar or a dot (`LegendDot`); the word next to it keeps a label colour. Only the darker text variants of
+  harm, help, Strain and Schlaf (`harmText`, `helpText`, `strainText`, `sleepText`) may colour a number or a
+  word, because they pass contrast on the card.
+- **A colour follows the state, not the element.** A marker for a good moment is help, for a bad one harm, on
+  every device: the nadir, the wake time, the HRV status.
 - **One tint.** The headband's teal is no second accent; the icon's other colours appear only in the Igel's
-  picture.
-- **Open:** medication phases are system orange, the same hue family as `harm`.
+  picture. Source badges are neutral: their name says which source.
 
 ## Typography
 
@@ -152,8 +196,9 @@ Text uses the system text styles so it follows Dynamic Type.
 
 - **Title**: the large navigation title of top-level screens; detail screens are inline.
 - **Card title** and **the Igel's line**: `headline`.
-- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt to 52 pt
-  for the one hero number of a card (`heroNumber`: it grows with the text size and shrinks before it leaves
+- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt for
+  the one hero number of a card, 28 pt for the bedtime, about
+  the size of a ring's number, so it stands beside the rings rather than above them (`heroNumber`: it grows with the text size and shrinks before it leaves
   its card).
 - **Ring number**: bold at 26 % of the ring's diameter, the unit at 14.5 %. A ring is a drawing of fixed size:
   what is inside it does not grow with the text size; its title underneath does.
@@ -192,7 +237,8 @@ glow at the top of Schlaf, the night card, the need bar on Schlaf and the tinted
 
 Progress is a striped sweatband. **`MetricRing`** draws a flat band in the measure's colour with two fine light
 stripes (`Color.stripe`, a tenth of the band's width) along the filled part; the track has none. The filled part
-of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing else is striped.
+of the Ziel-Strain bar and of the load target (**`LoadBand`**) carries the same stripes (**`BandStripes`**). Nothing
+else is striped.
 
 - **`RecoveryRing`**: the recovery ring of Heute and of the Recovery page, including calibration and no data.
 - Three rings stand in one row on Heute, 104 pt on the phone and 120 pt in the wide layout.
@@ -236,8 +282,12 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 
 - **`LegendDot`**: an 8 pt dot with its meaning in words.
 - **`PhaseLabel`**, **`SourceBadge`**, **`DataBadge`**: small tinted labels with label-coloured text.
-- Swift Charts: bars for days, a line for the running value, dashed rules for the usual value, the last point
-  labelled, an accessibility label on every chart.
+- Swift Charts: bars for days (Recovery of the last nights in its zone colours), a line for the running value,
+  dashed rules for the usual value, the last point labelled, an accessibility label on every chart.
+- A value's chart is on the same scale as its tile: fitness and fatigue are shown in Strain on the chart and on
+  the tiles alike. Progress toward the load target is the striped band (`LoadBand`), not the system's bar.
+- No abbreviations on the screens: Fitness, Ermüdung, Form, Aktivitätsbalance, Anstrengung (not CTL, ATL, TSB,
+  ACWR, TRIMP). The profile and heart-rate settings still name TRIMP where they explain a formula.
 
 ## Do's and Don'ts
 

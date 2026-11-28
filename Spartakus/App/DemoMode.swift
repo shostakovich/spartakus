@@ -5,12 +5,16 @@ import StrainCore
 /// `--demo` on the command line: invented data in a store in memory. Nothing is read from or written to
 /// Health, Oura, iCloud, the Keychain or the real settings.
 enum DemoMode {
-    static let data: DemoData? = ProcessInfo.processInfo.arguments.contains("--demo") ? DemoData() : nil
+    static let data: DemoData? = ProcessInfo.processInfo.arguments.contains("--demo")
+        ? DemoData(betaBlockerDays: showsJump ? 4 : 150) : nil
     static var isActive: Bool { data != nil }
     /// `--demo --empty`: the app as on its first start, with nothing to import.
     static let isEmpty = ProcessInfo.processInfo.arguments.contains("--empty")
     /// `--demo --calibrating`: the beta-blocker phase started two days ago, so its baseline is still forming.
     static let isCalibrating = ProcessInfo.processInfo.arguments.contains("--calibrating")
+    /// `--demo --jump`: the beta blocker started four nights ago and is not entered yet, so Heute shows the resting
+    /// heart rate jump and asks for the phase.
+    static let showsJump = ProcessInfo.processInfo.arguments.contains("--jump")
     /// `--demo --igel leaves`: shows that moment of the Igel on Heute, whatever the demo day says.
     static let igelMoment: IgelMoment? = isActive ? argument(after: "--igel").flatMap(moment) : nil
 
@@ -67,6 +71,7 @@ extension AppSettings {
         UserDefaults.standard.removePersistentDomain(forName: suite)
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!, secretItem: nil)
         settings.metrics = data.settings
+        if DemoMode.showsJump { settings.metrics.medication.phases = [] }
         if DemoMode.isCalibrating, !settings.metrics.medication.phases.isEmpty {
             settings.metrics.medication.phases[0].start = LocalDate(data.now, in: data.timeZone).adding(days: -2)
         }

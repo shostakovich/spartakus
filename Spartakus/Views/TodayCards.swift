@@ -245,7 +245,7 @@ struct BedtimeCard: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.clock(plan.bedtime))
-                    .heroNumber(52)
+                    .heroNumber(28)
                 Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }
@@ -271,7 +271,6 @@ struct BedtimeCard: View {
 struct NeedBar: View {
     let need: SleepNeed
     var height: CGFloat = 10
-    var gradient = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -279,7 +278,7 @@ struct NeedBar: View {
             let gaps = CGFloat(2 * 2)
             let width = max(0, proxy.size.width - gaps)
             HStack(spacing: 2) {
-                Rectangle().fill(gradient ? AnyShapeStyle(LinearGradient(colors: [.sleepDeep, .sleep], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(Color.sleep))
+                Rectangle().fill(Color.sleep)
                     .frame(width: width * need.baseHours / total)
                 Rectangle().fill(Color.strain).frame(width: max(need.strainHours > 0 ? 6 : 0, width * need.strainHours / total))
                 Rectangle().fill(Color.harm).frame(width: max(need.paybackHours > 0 ? 6 : 0, width * need.paybackHours / total))
@@ -438,18 +437,23 @@ extension Color {
         }
     }
 
-    static let vitalsBand = Color(light: 0xD6E8FB, dark: 0x1D3A5C)
-    static let vitalsDot = Color(light: 0x1F6FB8, dark: 0x6FB6FF)
+    static let vitalsBand = Color.normalRange
+    static let vitalsDot = Color.reading
 }
 
 /// One contributor: name, value, level and a 0–100 bar.
 struct ContributorRow: View {
     let score: RecoveryContributorScore
     var detailed = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes value and level go under the name instead of hyphenating it.
+        let line = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
         VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline) {
+            line {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(Narrative.contributorName(score.contributor)).font(.subheadline.weight(.semibold))
                     if detailed {
@@ -457,9 +461,11 @@ struct ContributorRow: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 8)
-                Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+                    Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
+                }
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -478,12 +484,16 @@ struct RecoveryContributorsCard: View {
     let score: RecoveryScore
     let day: LocalDate
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         Panel {
-            HStack(alignment: .firstTextBaseline) {
+            let header = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            header {
                 Text(compact ? "Was heute zählt" : "Beiträge").font(.headline)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 if compact {
                     NavigationLink(value: RecoveryRoute(day: day)) {
                         Text("Alle Beiträge").font(.subheadline)
@@ -580,20 +590,25 @@ struct NightVitalsCard: View {
     let vitals: NightVitals
     let night: NightlyRecovery?
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At accessibility sizes the band goes under the words, so the title keeps its width.
+        let row = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 16))
         Panel {
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Nachtvitalzeichen").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+            row {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Nachtvitalzeichen").font(.headline)
                     Text(Narrative.vitalsStatus(vitals)).font(.title3.bold())
                         .foregroundStyle(vitals.status == .normal ? Color.primary : Color.harmText)
                     if let night {
                         Text("\(Format.clock(night.sleepStart))–\(Format.clock(night.sleepEnd))").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 0)
-                VitalsBand(vitals: vitals).frame(maxWidth: compact ? 170 : 220)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+                VitalsBand(vitals: vitals).frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : (compact ? 170 : 220))
             }
             if !compact {
                 Text(Narrative.vitalsSentence(vitals)).font(.subheadline).foregroundStyle(.secondary)
@@ -647,7 +662,7 @@ struct WorkoutRow: View {
 
 extension Color {
     static let daylight = Color(light: 0xE89A00, dark: 0xF5B83D)
-    static let daylightTraining = Color(light: 0xF4C95D, dark: 0x9E6B12)
+    static let daylightTraining = Color(light: 0xF4C95D, dark: 0xC99A3E)
 }
 
 /// How the week's bars stack: the watch and all outdoor trainings, each as one layer.
@@ -706,7 +721,7 @@ struct DaylightCard: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(minutes(day.minutes))
-                        .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                        .font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
                     if let goal { goalStatus(day.minutes, goal: goal) }
                 }
                 chart

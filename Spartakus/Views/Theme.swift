@@ -25,7 +25,6 @@ extension Color {
     static let sleepText = Color(light: 0x5B3FC4, dark: 0xC2A8FF)
     static let sleepSoft = Color(light: 0x4A3A8C, dark: 0xD7CCFF)
     static let sleepLight = Color(light: 0xB9A2FF, dark: 0xC9B3FF)
-    static let sleepDeep = Color(light: 0x5B3FD0, dark: 0x6E45F0)
     /// Worse than without / than usual. Orange and blue differ in lightness too, not only in hue.
     static let harm = Color(red: 0.91, green: 0.46, blue: 0.18)
     static let harmText = Color(light: 0xAD5210, dark: 0xF0A060)
@@ -59,6 +58,42 @@ extension Color {
     static func effectText(_ value: Double, higherIsBetter: Bool = true) -> Color {
         (value >= 0) == higherIsBetter ? .helpText : .harmText
     }
+}
+
+// MARK: Chart roles
+
+/// Charts draw from these roles only. The three measures (Recovery's zones, Strain, Schlaf) and harm and help are
+/// reserved: no chart uses them for anything else.
+extension Color {
+    /// Heart-rate zones 1 to 5: Strain blue in five steps, light to deep (dim to bright in the dark). Zones are
+    /// intensity, so they read as an order, and they are what Strain is made of. Validated as an ordinal ramp on
+    /// the card in both appearances and on the Mac.
+    static func zone(_ zone: Int) -> Color {
+        switch zone {
+        case 1: Color(light: 0x8FB6F8, dark: 0x36609F)
+        case 2: Color(light: 0x5F98F6, dark: 0x4278DA)
+        case 3: Color(light: 0x2F7BF6, dark: 0x5C95F7)
+        case 4: Color(light: 0x1F5FD0, dark: 0x8DB7FF)
+        case 5: Color(light: 0x163F8F, dark: 0xC2D9FF)
+        default: .fill
+        }
+    }
+
+    /// The sports stacked in the training charts. A sport keeps its slot by how often the user does it over the
+    /// whole history, never by its rank in the period shown; the rest is "Andere". Validated as categorical.
+    static let sportSlots: [Color] = [
+        Color(light: 0x2F7BF6, dark: 0x4D88EC),
+        Color(light: 0x12A39A, dark: 0x1E9A91),
+        Color(light: 0xB4782C, dark: 0xB07F3B),
+    ]
+    static let sportOther = Color.unsure
+    /// The period compared against: a step lighter than "Andere", and always beside the bar, never in it.
+    static let previousPeriod = Color.gray.opacity(0.35)
+
+    /// Heart rate and the other raw vitals are ink: they are readings, not verdicts.
+    static let reading = Color.primary
+    /// A personal normal range behind a reading.
+    static let normalRange = Color(light: 0xE8DFCB, dark: 0x3A3A3C)
 }
 
 #if os(iOS)
@@ -125,15 +160,18 @@ enum Brand {
     #endif
 }
 
-/// Title left, detail right, on one baseline.
+/// Title left, detail right, on one baseline; at accessibility text sizes the detail goes under the title.
 struct PanelHeader: View {
     let title: String
     var detail: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        layout {
             Text(title).font(.headline)
-            Spacer()
+            if !stacked { Spacer() }
             if let detail { Text(detail).font(.subheadline).foregroundStyle(.secondary) }
         }
     }

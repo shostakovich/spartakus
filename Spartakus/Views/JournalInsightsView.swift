@@ -23,6 +23,9 @@ struct JournalInsightsView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onPage()
         .navigationTitle("Journal-Einblicke")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Journal erfassen", systemImage: "plus") { journalOpen = true }
