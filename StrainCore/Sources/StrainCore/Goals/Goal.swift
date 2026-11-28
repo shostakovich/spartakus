@@ -1,7 +1,7 @@
 import Foundation
 
-/// What a goal measures. A string key rather than a closed enum, so measures of newer versions (daylight)
-/// survive decoding and merging on older ones.
+/// What a goal measures: a training measure or daylight. A string key rather than a closed enum, so measures of
+/// newer versions survive decoding and merging on older ones.
 public struct GoalMeasure: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
 
@@ -18,12 +18,20 @@ public struct GoalMeasure: RawRepresentable, Codable, Hashable, Sendable {
     public static let energy = Self(.energy)
     public static let distance = Self(.distance)
     public static let count = Self(.count)
+    /// Minutes of daylight per day, from the watch and outdoor trainings.
+    public static let daylight = Self(rawValue: "daylight")
+
+    /// The measures this version can compute, in the order the goal sheet offers them.
+    public static let known: [GoalMeasure] = TrainingMeasure.allCases.map(Self.init) + [.daylight]
 
     /// Nil for a measure this version doesn't know.
     public var trainingMeasure: TrainingMeasure? { TrainingMeasure(rawValue: rawValue) }
 
     /// A distance across all sports would add up kilometres of swimming and cycling.
     public var requiresFilter: Bool { self == .distance }
+
+    /// Daylight belongs to the day, not to a sport.
+    public var forbidsFilter: Bool { self == .daylight }
 }
 
 public enum GoalPeriod: String, Codable, CaseIterable, Hashable, Sendable {
@@ -59,7 +67,7 @@ public struct Goal: Identifiable, Hashable, Sendable {
     public var id: String
     public var measure: GoalMeasure
     public var filter: TrainingFilter
-    /// In the measure's base unit: seconds, TRIMP, kilocalories, metres or trainings.
+    /// In the measure's base unit: seconds, TRIMP, kilocalories, metres, trainings or minutes of daylight.
     public var target: Double
     public var period: GoalPeriod
     public var createdAt: Date
@@ -79,7 +87,7 @@ public struct Goal: Identifiable, Hashable, Sendable {
     }
 
     public var isValid: Bool {
-        target > 0 && target.isFinite && !(measure.requiresFilter && filter == .all)
+        target > 0 && target.isFinite && !(measure.requiresFilter && filter == .all) && !(measure.forbidsFilter && filter != .all)
     }
 
     /// Deterministic order for merging: the later change wins, ties are broken by content.

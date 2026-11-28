@@ -6,7 +6,7 @@ struct GoalEditSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     private let original: Goal?
-    @State private var measure: TrainingMeasure
+    @State private var measure: GoalMeasure
     @State private var filter: TrainingFilter
     @State private var period: GoalPeriod
     /// In the unit the field shows (minutes or hours, kilometres).
@@ -16,7 +16,7 @@ struct GoalEditSheet: View {
 
     init(goal: Goal?) {
         original = goal
-        let measure = goal?.measure.trainingMeasure ?? .count
+        let measure = goal?.measure ?? .count
         let period = goal?.period ?? .week
         _measure = State(initialValue: measure)
         _filter = State(initialValue: goal?.filter ?? .all)
@@ -26,8 +26,8 @@ struct GoalEditSheet: View {
 
     private var draft: Goal {
         var goal = original ?? newGoal
-        goal.measure = GoalMeasure(measure)
-        goal.filter = filter
+        goal.measure = measure
+        goal.filter = measure.forbidsFilter ? .all : filter
         goal.period = period
         goal.target = amount.map { Self.stored($0, measure: measure, period: period) } ?? 0
         return goal
@@ -38,17 +38,9 @@ struct GoalEditSheet: View {
         Form {
             Section {
                 Picker("Messgröße", selection: $measure) {
-                    ForEach(TrainingMeasure.allCases, id: \.self) { Text($0.label).tag($0) }
+                    ForEach(GoalMeasure.known, id: \.self) { Text($0.label).tag($0) }
                 }
-                Picker("Sportart", selection: $filter) {
-                    Text("Alle Sportarten").tag(TrainingFilter.all)
-                    Section("Kategorien") {
-                        ForEach(categories, id: \.self) { Text($0.label).tag(TrainingFilter.category($0)) }
-                    }
-                    Section("Sportarten") {
-                        ForEach(sports, id: \.self) { Text($0.label).tag(TrainingFilter.sport($0)) }
-                    }
-                }
+                if !measure.forbidsFilter { filterPicker }
                 HStack {
                     Text("Zielwert")
                     Spacer()
@@ -58,11 +50,13 @@ struct GoalEditSheet: View {
                         #if os(iOS)
                         .keyboardType(.decimalPad)
                         #endif
-                    if let unit = GoalMeasure(measure).unit(period: period) { Text(unit).foregroundStyle(.secondary) }
+                    if let unit = measure.unit(period: period) { Text(unit).foregroundStyle(.secondary) }
                 }
             } footer: {
-                if GoalMeasure(measure).requiresFilter && filter == .all {
+                if measure.requiresFilter && filter == .all {
                     Text("Distanz nur mit Kategorie oder Sportart.")
+                } else if measure.forbidsFilter {
+                    Text("Tageslicht von der Apple Watch und aus Trainings im Freien, ohne Sportart.")
                 }
             }
 
@@ -74,7 +68,7 @@ struct GoalEditSheet: View {
                 .labelsHidden()
             }
 
-            if draft.isValid, let progress = GoalProgress(draft, trainings: model.trainings, today: model.today) {
+            if draft.isValid, let progress = GoalProgress(draft, trainings: model.trainings, daylight: model.daylightByDay, today: model.today) {
                 Section { preview(progress) }
             }
 
@@ -107,6 +101,18 @@ struct GoalEditSheet: View {
             }
         } message: {
             Text("Das Ziel verschwindet auf allen Geräten.")
+        }
+    }
+
+    private var filterPicker: some View {
+        Picker("Sportart", selection: $filter) {
+            Text("Alle Sportarten").tag(TrainingFilter.all)
+            Section("Kategorien") {
+                ForEach(categories, id: \.self) { Text($0.label).tag(TrainingFilter.category($0)) }
+            }
+            Section("Sportarten") {
+                ForEach(sports, id: \.self) { Text($0.label).tag(TrainingFilter.sport($0)) }
+            }
         }
     }
 
@@ -153,19 +159,20 @@ struct GoalEditSheet: View {
         return used + [current]
     }
 
-    private static func shown(_ target: Double, measure: TrainingMeasure, period: GoalPeriod) -> Double {
+    private static func shown(_ target: Double, measure: GoalMeasure, period: GoalPeriod) -> Double {
         target / unitFactor(measure, period: period)
     }
 
-    private static func stored(_ amount: Double, measure: TrainingMeasure, period: GoalPeriod) -> Double {
+    private static func stored(_ amount: Double, measure: GoalMeasure, period: GoalPeriod) -> Double {
         amount * unitFactor(measure, period: period)
     }
 
-    private static func unitFactor(_ measure: TrainingMeasure, period: GoalPeriod) -> Double {
+    private static func unitFactor(_ measure: GoalMeasure, period: GoalPeriod) -> Double {
         switch measure {
         case .duration: period == .day ? 60 : 3600
+        case .daylight: period == .day ? 1 : 60
         case .distance: 1000
-        case .effort, .energy, .count: 1
+        default: 1
         }
     }
 }

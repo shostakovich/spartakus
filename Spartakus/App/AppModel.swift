@@ -31,6 +31,8 @@ final class AppModel {
     private(set) var dayVitals: [VitalKind: (value: Double?, baseline: Double?)] = [:]
     /// The seven days through the selected day, oldest first.
     private(set) var daylightWeek: [DaylightDay] = []
+    /// Daylight minutes per day from the start of last year through today, for daylight goals; refreshed with the trainings.
+    private(set) var daylightByDay: [LocalDate: Double] = [:]
     private(set) var trends: TrendSummary?
     /// Every cached training, oldest first; refreshed with the trends, and when the Training tab opens with none loaded.
     private(set) var trainings: [Training] = []
@@ -277,8 +279,11 @@ final class AppModel {
             dayVitals = Dictionary(uniqueKeysWithValues: [VitalKind.walkingHeartRate, .heartRateRecovery, .vo2Max].map {
                 ($0, trendCalculator.dayValue($0, vitals: vitals, on: selectedDay))
             })
-            let daylight = try await store.daylight(from: selectedDay.adding(days: -6), through: selectedDay)
-            daylightWeek = DaylightCalculator().days(endingOn: selectedDay, count: 7, samples: daylight)
+            let firstOfWeek = selectedDay.adding(days: -6)
+            let daylight = try await store.daylight(from: firstOfWeek, through: selectedDay)
+            let nearbyTrainings = try await store.trainings(from: firstOfWeek.adding(days: -Self.locatingDays),
+                                                            through: selectedDay.adding(days: Self.locatingDays))
+            daylightWeek = DaylightCalculator().days(endingOn: selectedDay, count: 7, samples: daylight, trainings: nearbyTrainings)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -304,9 +309,33 @@ final class AppModel {
     func refreshTrainings() async {
         do {
             trainings = try await store.allTrainings()
+            await refreshDaylightGoals()
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Trainings this many days around a day can lend their location to its trainings without one.
+    private static let locatingDays = Int(TrainingLocator.maxDistance / 86_400)
+
+    /// From the first day of last year, the earliest day a goal's previous period can start.
+    private func refreshDaylightGoals() async {
+        let today = today, trainings = trainings
+        let first = LocalDate(year: today.year - 1, month: 1, day: 1)
+        do {
+            let samples = try await store.daylight(from: first, through: today)
+            daylightByDay = await Task.detached(priority: .utility) {
+                let days = DaylightCalculator().days(from: first, through: today, samples: samples, trainings: trainings)
+                return Dictionary(uniqueKeysWithValues: days.map { ($0.day, $0.minutes) })
+            }.value
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// The daylight goal per day, which the daylight card on Heute shows as its line.
+    var dailyDaylightGoal: Goal? {
+        goals.active.first { $0.measure == .daylight && $0.period == .day && $0.isValid }
     }
 
     /// Written only where the user saves it; the app sends it nowhere.

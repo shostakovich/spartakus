@@ -153,7 +153,19 @@ struct GoalTests {
     }
 
     @Test func measuresOfNewerVersionsHaveNoProgress() {
-        #expect(GoalProgress(goal(GoalMeasure(rawValue: "daylight"), .all, 30, per: .day), trainings: [], today: day("2026-11-26")) == nil)
+        #expect(GoalProgress(goal(GoalMeasure(rawValue: "moonlight"), .all, 30, per: .day), trainings: [], today: day("2026-11-26")) == nil)
+    }
+
+    @Test func daylightGoalsCountTheDaysDaylightMinutes() throws {
+        let daylight = [day("2026-11-23"): 40.0, day("2026-11-24"): 20, day("2026-11-25"): 35, day("2026-11-26"): 12]
+        let rides = [training("2026-11-26", .cycling)]
+
+        let today = try #require(GoalProgress(goal(.daylight, .all, 30, per: .day), trainings: rides, daylight: daylight, today: day("2026-11-26")))
+        let week = try #require(GoalProgress(goal(.daylight, .all, 300, per: .week), trainings: rides, daylight: daylight, today: day("2026-11-26")))
+
+        #expect(today.value == 12 && today.remaining == 18)
+        #expect(today.reachedThisWeek == GoalProgress.Reached(reached: 2, of: 4))
+        #expect(week.value == 107)
     }
 
     // MARK: Validation
@@ -164,6 +176,19 @@ struct GoalTests {
         #expect(goal(.distance, .sport(.running), 1000, per: .year).isValid)
         #expect(goal(.count, .all, 3, per: .week).isValid)
         #expect(!goal(.count, .all, 0, per: .week).isValid)
+    }
+
+    @Test func invalidGoalsHaveNoProgress() {
+        let trainings = [training("2026-11-26", .cycling, km: 20)]
+
+        #expect(GoalProgress(goal(.duration, .all, 0, per: .week), trainings: trainings, today: day("2026-11-26")) == nil)
+        #expect(GoalProgress(goal(.distance, .all, 100_000, per: .week), trainings: trainings, today: day("2026-11-26")) == nil)
+    }
+
+    @Test func daylightGoalsHaveNoCategoryOrSport() {
+        #expect(goal(.daylight, .all, 30, per: .day).isValid)
+        #expect(!goal(.daylight, .category(.cycling), 30, per: .day).isValid)
+        #expect(!goal(.daylight, .sport(.running), 30, per: .day).isValid)
     }
 
     // MARK: Sync
@@ -206,14 +231,14 @@ struct GoalTests {
     @Test func goalsSurviveARoundTripAndUnknownMeasuresAreKept() throws {
         let set = GoalSet([goal(.distance, .sport(.cycling), 15_000_000, per: .year, id: "ride"),
                            goal(.count, .category(.mobility), 3, per: .week, id: "mobility"),
-                           goal(GoalMeasure(rawValue: "daylight"), .all, 30 * 60, per: .day, id: "sun")])
+                           goal(GoalMeasure(rawValue: "moonlight"), .all, 30, per: .day, id: "moon")])
 
         let decoded = try JSONDecoder().decode(GoalSet.self, from: JSONEncoder().encode(set))
 
         #expect(decoded == set)
-        #expect(decoded.goal(id: "sun")?.measure.rawValue == "daylight")
-        #expect(decoded.goal(id: "sun")?.measure.trainingMeasure == nil)
-        #expect(GoalSet.merge(decoded, GoalSet()).goal(id: "sun") != nil)
+        #expect(decoded.goal(id: "moon")?.measure.rawValue == "moonlight")
+        #expect(decoded.goal(id: "moon")?.measure.trainingMeasure == nil)
+        #expect(GoalSet.merge(decoded, GoalSet()).goal(id: "moon") != nil)
     }
 
     @Test func unknownSportsAreKept() throws {

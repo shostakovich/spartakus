@@ -169,7 +169,9 @@ struct TodayView: View {
     /// Left out for a week without any daylight, e.g. without an Apple Watch.
     @ViewBuilder
     private var daylight: some View {
-        if model.daylightWeek.contains(where: { $0.minutes > 0 }) { DaylightCard(week: model.daylightWeek) }
+        if model.daylightWeek.contains(where: { $0.minutes > 0 }) {
+            DaylightCard(week: model.daylightWeek, goal: model.dailyDaylightGoal?.target)
+        }
     }
 
     /// "Zusammenhang der Woche": the clearest tag effect on recovery.

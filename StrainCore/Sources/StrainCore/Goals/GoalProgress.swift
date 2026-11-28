@@ -24,13 +24,12 @@ public struct GoalProgress: Hashable, Sendable {
     /// For day goals: on how many days of this week, up to today, the goal was reached.
     public let reachedThisWeek: Reached?
 
-    /// Nil for a measure this version can't compute.
-    public init?(_ goal: Goal, trainings: [Training], today: LocalDate) {
-        guard let measure = goal.measure.trainingMeasure else { return nil }
-        let matching = trainings.filter(goal.filter.includes)
+    /// Nil for an invalid goal (e.g. synced from elsewhere) or a measure this version can't compute. `daylight` holds the minutes per day for daylight goals and
+    /// needs to cover the current and the previous period.
+    public init?(_ goal: Goal, trainings: [Training], daylight: [LocalDate: Double] = [:], today: LocalDate) {
+        guard goal.isValid, let perDay = Self.perDay(goal, trainings: trainings, daylight: daylight) else { return nil }
         let window = goal.period.window(containing: today)
         let previous = goal.period.window(containing: window.start.adding(days: -1))
-        let perDay = Dictionary(grouping: matching, by: \.day).mapValues { $0.reduce(0) { $0 + measure.value(of: $1) } }
         func total(_ days: ClosedRange<LocalDate>) -> Double {
             perDay.filter { days.contains($0.key) }.values.reduce(0, +)
         }
@@ -48,6 +47,13 @@ public struct GoalProgress: Hashable, Sendable {
     public var fraction: Double { value / goal.target }
     public var remaining: Double { max(0, goal.target - value) }
     public var isReached: Bool { value >= goal.target }
+
+    private static func perDay(_ goal: Goal, trainings: [Training], daylight: [LocalDate: Double]) -> [LocalDate: Double]? {
+        if goal.measure == .daylight { return daylight }
+        guard let measure = goal.measure.trainingMeasure else { return nil }
+        let matching = trainings.filter(goal.filter.includes)
+        return Dictionary(grouping: matching, by: \.day).mapValues { $0.reduce(0) { $0 + measure.value(of: $1) } }
+    }
 
     private static func reached(_ perDay: [LocalDate: Double], week: ClosedRange<LocalDate>, target: Double) -> Reached {
         let days = LocalDate.range(week.lowerBound, through: week.upperBound)

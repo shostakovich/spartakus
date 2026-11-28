@@ -615,20 +615,53 @@ struct WorkoutRow: View {
 
 extension Color {
     static let daylight = Color(light: 0xE89A00, dark: 0xF5B83D)
+    static let daylightTraining = Color(light: 0xF4C95D, dark: 0x9E6B12)
 }
 
-extension DaylightOrigin {
+/// How the week's bars stack: the watch and all outdoor trainings, each as one layer.
+private enum DaylightLayer: CaseIterable {
+    case watch
+    case training
+
+    init(_ origin: DaylightOrigin) {
+        switch origin {
+        case .watch: self = .watch
+        case .training: self = .training
+        }
+    }
+
     var label: String {
         switch self {
         case .watch: "Apple Watch"
+        case .training: "Training im Freien"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .watch: .daylight
+        case .training: .daylightTraining
         }
     }
 }
 
-/// The day's daylight, the seven days through it stacked by origin, and where the day's minutes came from.
+extension DaylightOrigin {
+    /// "Apple Watch", "Radfahren 14:10–15:42".
+    var label: String {
+        switch self {
+        case .watch: "Apple Watch"
+        case let .training(training): "\(training.sport.label) \(Format.time(training.start))–\(Format.time(training.end))"
+        }
+    }
+}
+
+/// The day's daylight against the daily daylight goal, the seven days through it stacked into watch and outdoor
+/// trainings, and where the day's minutes came from.
 struct DaylightCard: View {
     /// Oldest first; the last one is the day shown.
     let week: [DaylightDay]
+    /// Minutes per day of the user's daily daylight goal.
+    var goal: Double?
 
     var body: some View {
         if let day = week.last {
@@ -637,29 +670,51 @@ struct DaylightCard: View {
                     Label("Tageslicht", systemImage: "sun.max.fill").font(.headline)
                         .labelStyle(DaylightLabelStyle())
                     Spacer()
-                    Text("Schnitt 7 Tage \(minutes(DaylightCalculator.average(week)))").font(.subheadline).foregroundStyle(.secondary)
+                    if let goal { Text("Ziel \(minutes(goal))").font(.subheadline).foregroundStyle(.secondary) }
                 }
-                Text(minutes(day.minutes))
-                    .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(minutes(day.minutes))
+                        .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
+                    if let goal { goalStatus(day.minutes, goal: goal) }
+                }
                 chart
                 breakdown(day)
+                Text("Schnitt 7 Tage \(minutes(DaylightCalculator.average(week)))").font(.footnote).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func goalStatus(_ value: Double, goal: Double) -> some View {
+        if value >= goal {
+            Label("erreicht", systemImage: "checkmark").font(.subheadline).foregroundStyle(.green)
+        } else {
+            Text("noch \(minutes(goal - value))").font(.subheadline).foregroundStyle(.secondary)
         }
     }
 
     private var chart: some View {
         Chart {
             ForEach(week, id: \.day) { day in
-                ForEach(day.parts, id: \.origin) { part in
-                    BarMark(x: .value("Tag", Format.weekday(day.day, abbreviated: true)), y: .value("Minuten", part.minutes), width: .ratio(0.6))
-                        .foregroundStyle(by: .value("Herkunft", part.origin.label))
-                        .opacity(day.day == week.last?.day ? 1 : 0.6)
-                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                ForEach(DaylightLayer.allCases, id: \.self) { layer in
+                    let value = minutes(of: layer, on: day)
+                    if value > 0 {
+                        BarMark(x: .value("Tag", Format.weekday(day.day, abbreviated: true)), y: .value("Minuten", value), width: .ratio(0.6))
+                            .foregroundStyle(by: .value("Herkunft", layer.label))
+                            .opacity(day.day == week.last?.day ? 1 : 0.6)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
                 }
             }
+            if let goal {
+                RuleMark(y: .value("Ziel", goal))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    .foregroundStyle(.secondary)
+            }
         }
-        .chartForegroundStyleScale(domain: origins.map(\.label), range: origins.map { _ in Color.daylight })
-        .chartLegend(.hidden)
+        .chartForegroundStyleScale(domain: layers.map(\.label), range: layers.map(\.color))
+        .chartLegend(layers.count > 1 ? .visible : .hidden)
+        .chartLegend(position: .bottom, alignment: .leading)
         .chartXScale(domain: week.map { Format.weekday($0.day, abbreviated: true) })
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
@@ -667,16 +722,20 @@ struct DaylightCard: View {
                 AxisValueLabel { Text(value.as(Int.self).map { "\($0)" } ?? "") }
             }
         }
-        .frame(height: 110)
+        .frame(height: layers.count > 1 ? 130 : 110)
         .accessibilityElement()
         .accessibilityLabel("Tageslicht der letzten sieben Tage")
         .accessibilityValue(week.map { "\(Format.weekday($0.day)) \(minutes($0.minutes))" }.joined(separator: ", "))
     }
 
-    private var origins: [DaylightOrigin] {
-        var seen: [DaylightOrigin] = []
-        for part in week.flatMap(\.parts) where !seen.contains(part.origin) { seen.append(part.origin) }
-        return seen
+    /// The layers that occur in the week, in a fixed order.
+    private var layers: [DaylightLayer] {
+        let used = Set(week.flatMap(\.parts).map { DaylightLayer($0.origin) })
+        return DaylightLayer.allCases.filter(used.contains)
+    }
+
+    private func minutes(of layer: DaylightLayer, on day: DaylightDay) -> Double {
+        day.parts.filter { DaylightLayer($0.origin) == layer }.map(\.minutes).reduce(0, +)
     }
 
     @ViewBuilder
@@ -688,6 +747,7 @@ struct DaylightCard: View {
                 ForEach(day.parts, id: \.origin) { part in
                     Divider()
                     HStack {
+                        Circle().fill(DaylightLayer(part.origin).color).frame(width: 8, height: 8)
                         Text(part.origin.label)
                         Spacer()
                         Text(minutes(part.minutes)).monospacedDigit().foregroundStyle(.secondary)

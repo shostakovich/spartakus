@@ -7,7 +7,7 @@ struct GoalsSection: View {
     @State private var editing: GoalSheet?
 
     var body: some View {
-        let progresses = model.goals.active.compactMap { GoalProgress($0, trainings: model.trainings, today: model.today) }
+        let progresses = model.goals.active.compactMap { GoalProgress($0, trainings: model.trainings, daylight: model.daylightByDay, today: model.today) }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Ziele").font(.headline)
@@ -18,7 +18,7 @@ struct GoalsSection: View {
             if progresses.isEmpty {
                 Card {
                     Text("Noch keine Ziele").font(.subheadline.weight(.semibold))
-                    Text("Zum Beispiel 15.000 km Radfahren pro Jahr oder 3× Yoga pro Woche.")
+                    Text("Zum Beispiel 15.000 km Radfahren pro Jahr, 3× Yoga pro Woche oder 30 min Tageslicht am Tag.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
@@ -167,7 +167,10 @@ extension Goal {
 }
 
 extension GoalMeasure {
-    var label: String { trainingMeasure?.label ?? rawValue }
+    var label: String {
+        if self == .daylight { return "Tageslicht" }
+        return trainingMeasure?.label ?? rawValue
+    }
 
     /// "3,5 h", "40 km", "3×"; durations in minutes for a day goal.
     func amount(_ value: Double, period: GoalPeriod) -> String {
@@ -179,6 +182,8 @@ extension GoalMeasure {
         switch self {
         case .duration where period == .day: Format.number(value / 60)
         case .duration: Format.number(value / 3600, digits: value < 36_000 ? 1 : 0)
+        case .daylight where period == .day: Format.number(value)
+        case .daylight: Format.number(value / 60, digits: value < 600 ? 1 : 0)
         case .distance: Format.number(value / 1000, digits: value < 100_000 ? 1 : 0)
         default: Format.number(value)
         }
@@ -186,7 +191,7 @@ extension GoalMeasure {
 
     func unit(period: GoalPeriod) -> String? {
         switch self {
-        case .duration: period == .day ? "min" : "h"
+        case .duration, .daylight: period == .day ? "min" : "h"
         case .distance: "km"
         case .energy: "kcal"
         case .count: "×"
