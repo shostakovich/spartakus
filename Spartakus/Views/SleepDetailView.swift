@@ -111,16 +111,16 @@ struct SleepDetailView: View {
                 let fraction = min(1, slept / max(0.1, need.totalHours))
                 let width = proxy.size.width
                 ZStack(alignment: .topLeading) {
-                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26)
-                    VStack(spacing: 0) {
-                        Text("geschlafen \(Format.hm(slept))")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
-                            .fixedSize()
-                        Rectangle().fill(Color.primary).frame(width: 2, height: 34)
-                    }
-                    .alignmentGuide(.leading) { $0.width / 2 - width * fraction }
+                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26).frame(width: width)
+                    Text("geschlafen \(Format.hm(slept))")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
+                        .fixedSize()
+                        .alignmentGuide(.leading) { $0.width / 2 - min(max($0.width / 2, width * fraction), width - $0.width / 2) }
+                    Rectangle().fill(Color.primary).frame(width: 2, height: 34)
+                        .padding(.top, 22)
+                        .alignmentGuide(.leading) { _ in 1 - min(max(1, width * fraction), width - 1) }
                 }
             }
             .frame(height: 56)
