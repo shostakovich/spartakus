@@ -139,7 +139,8 @@ All colours live in `Theme.swift`, `Components.swift` and the asset `AccentColor
 
 - **Colour is never the text.** A status colour sits in a ring, a bar or a dot (`LegendDot`); the word next to it
   keeps a label colour.
-- **One tint.** The headband's teal and the other colours of the icon stay in the icon.
+- **One tint.** The headband's teal is no second accent; the icon's other colours appear only in the Igel's
+  picture.
 - **Open:** medication phases are system orange, the same hue family as `harm`.
 
 ## Typography
