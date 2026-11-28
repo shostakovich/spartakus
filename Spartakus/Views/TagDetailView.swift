@@ -32,7 +32,6 @@ struct TagDetailContent: View {
                 header(recovery)
                 distribution(recovery, insights: insights)
                 tiles(insights)
-                if case .manual = tag, (recovery.difference ?? 0) < 0 { experiment }
                 recent(insights)
                 Text(footnote).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
             }
@@ -228,27 +227,7 @@ struct TagDetailContent: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Experiment and recent days
-
-    private var experiment: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "flask")
-                .font(.title3)
-                .foregroundStyle(Color.helpText)
-                .frame(width: 44, height: 44)
-                .background(Color.help.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tag == .manual("alkohol") ? "Alkoholpause · 14 Tage" : "Pause von \(name) · 14 Tage").font(.headline)
-                Text("Danach siehst du den Vergleich.").font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Starten") { model.startExperiment(tag: tag) }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-        }
-        .padding(16)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
-    }
+    // MARK: Recent days
 
     @ViewBuilder
     private func recent(_ insights: JournalInsights) -> some View {

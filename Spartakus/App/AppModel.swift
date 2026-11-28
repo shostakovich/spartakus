@@ -352,11 +352,6 @@ final class AppModel {
         await refreshJournal()
     }
 
-    /// The Alkoholpause experiment is not built yet; the button only remembers that it was asked for.
-    func startExperiment(tag: TagKey) {
-        defaults.set(Date.now, forKey: "experiment.\(tag)")
-    }
-
     // MARK: Heart rate & medication
 
     var heartRateProfile: HeartRateProfile {
