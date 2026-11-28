@@ -56,9 +56,9 @@ enum Narrative {
             switch (best, worst) {
             case let (best?, worst?):
                 return "\(phrase(best.contributor, good: true)), aber \(midSentence(worst.contributor))."
-            case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles im Bereich deiner Basis."
+            case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles nah an deiner Grundlinie."
             case let (nil, worst?): return "\(phrase(worst.contributor, good: false))."
-            default: return "Alles im Bereich deiner Basis."
+            default: return "Alles nah an deiner Grundlinie."
             }
         }
     }
@@ -164,7 +164,7 @@ enum Narrative {
         }
     }
 
-    /// What the value was compared with: "Basis 41 bpm", "Bedarf 8:05 h", "üblich 9,8".
+    /// What the value was compared with: "Grundlinie 41 bpm", "Bedarf 8:05 h", "üblich 9,8".
     static func contributorReference(_ score: RecoveryContributorScore) -> String? {
         guard let reference = score.reference else {
             return switch score.contributor {
@@ -175,12 +175,12 @@ enum Narrative {
             }
         }
         return switch score.contributor {
-        case .hrvBalance: "7 Nächte · Basis \(Int(reference.rounded())) ms"
-        case .hrvLastNight: "Basis \(Int(reference.rounded())) ms"
-        case .restingHeartRate: "Basis \(Int(reference.rounded())) bpm"
-        case .temperature: "Abweichung zur Basis"
-        case .respiratoryRate: "Basis \(Format.number(reference, digits: 1)) /min"
-        case .oxygenSaturation: "Basis \(Format.number(reference, digits: 1)) %"
+        case .hrvBalance: "7 Nächte · Grundlinie \(Int(reference.rounded())) ms"
+        case .hrvLastNight: "Grundlinie \(Int(reference.rounded())) ms"
+        case .restingHeartRate: "Grundlinie \(Int(reference.rounded())) bpm"
+        case .temperature: "zur Grundlinie"
+        case .respiratoryRate: "Grundlinie \(Format.number(reference, digits: 1)) /min"
+        case .oxygenSaturation: "Grundlinie \(Format.number(reference, digits: 1)) %"
         case .sleep: "Bedarf \(Format.hm(reference)) h"
         case .previousDayActivity: "üblich \(Format.strain(reference))"
         default: nil

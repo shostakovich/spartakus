@@ -86,7 +86,7 @@ struct RecoveryDetailView: View {
     /// What costs points, largest first: "Abzüge: Ruhepuls −5, Vortag −1."
     private func summary(_ score: RecoveryScore) -> String {
         let costly = score.byDeduction.filter { $0.deduction >= 1 }.prefix(3)
-        guard !costly.isEmpty else { return "Alles im Bereich deiner Basis." }
+        guard !costly.isEmpty else { return "Alles nah an deiner Grundlinie." }
         return "Abzüge: " + costly.map { "\(Narrative.contributorName($0.contributor)) −\(Int($0.deduction.rounded()))" }.joined(separator: ", ") + "."
     }
 
@@ -155,7 +155,7 @@ struct RecoveryDetailView: View {
                 MetricTile(title: "Erholungspuls", value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
                            detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                           detail: walking?.baseline.map { "Basis \(Int($0.rounded())) bpm" })
+                           detail: walking?.baseline.map { "Grundlinie \(Int($0.rounded())) bpm" })
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
                            detail: "TRIMP \(Int(dashboard.strain.trimp.rounded()))")
             }
