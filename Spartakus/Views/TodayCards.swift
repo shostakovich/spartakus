@@ -245,7 +245,7 @@ struct BedtimeCard: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.clock(plan.bedtime))
-                    .heroNumber(52)
+                    .heroNumber(28)
                 Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }

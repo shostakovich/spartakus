@@ -57,7 +57,7 @@ colors:
 typography:
   value-hero:
     fontFamily: "SF Pro Rounded"
-    fontSize: "52pt"
+    fontSize: "28pt"
     fontWeight: 700
   value-large:
     fontFamily: "SF Pro Rounded"
@@ -196,8 +196,9 @@ Text uses the system text styles so it follows Dynamic Type.
 
 - **Title**: the large navigation title of top-level screens; detail screens are inline.
 - **Card title** and **the Igel's line**: `headline`.
-- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt to 52 pt
-  for the one hero number of a card (`heroNumber`: it grows with the text size and shrinks before it leaves
+- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt for
+  the one hero number of a card, 28 pt for the bedtime, about
+  the size of a ring's number, so it stands beside the rings rather than above them (`heroNumber`: it grows with the text size and shrinks before it leaves
   its card).
 - **Ring number**: bold at 26 % of the ring's diameter, the unit at 14.5 %. A ring is a drawing of fixed size:
   what is inside it does not grow with the text size; its title underneath does.

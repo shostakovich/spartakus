@@ -28,7 +28,8 @@ extension Color {
 /// The grid for `MetricTile`s: as many columns as fit, one column at accessibility text sizes so a value never
 /// breaks between number and unit.
 struct TileGrid<Content: View>: View {
-    var minimum: CGFloat = 150
+    /// Two columns on a phone, four in the width of a detail page on the Mac or the iPad.
+    var minimum: CGFloat = 130
     @ViewBuilder var content: Content
     @Environment(\.dynamicTypeSize) private var typeSize
 

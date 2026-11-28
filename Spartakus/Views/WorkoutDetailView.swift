@@ -87,9 +87,9 @@ struct WorkoutDetailView: View {
 
     private func tiles(_ detail: WorkoutDetail) -> some View {
         let training = detail.summary.training
-        return TileGrid(minimum: 140) {
+        return TileGrid {
             MetricTile(title: "Dauer", value: Format.duration(training.duration),
-                       detail: training.activeDuration.map { "aktiv laut \($0.source.label)" })
+                       detail: training.activeDuration.map { "aktiv laut \($0.source.label)" } ?? "Start bis Ende")
             MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
                        detail: training.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
             if let distance = training.distanceMeters {
