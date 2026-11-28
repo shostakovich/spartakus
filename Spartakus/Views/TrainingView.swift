@@ -29,7 +29,7 @@ struct TrainingView: View {
                     tiles(comparison)
                 }
 
-                // Goals (#7) go here, between the comparison and the training load.
+                GoalsSection()
 
                 trainingLoadCard
                 history(comparison)

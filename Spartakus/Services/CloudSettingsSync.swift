@@ -2,14 +2,15 @@ import Foundation
 import StrainCore
 
 /// Small shared state over iCloud key-value storage: the metrics settings (last writer wins), the log
-/// of manual merge/split overrides (merged by id on every device) and the journal (merged per day,
-/// DECISIONS.md, 3).
+/// of manual merge/split overrides (merged by id on every device), the journal (merged per day,
+/// DECISIONS.md, 3) and the goals (merged by id the same way).
 @MainActor
 final class CloudSettingsSync {
     private let store = NSUbiquitousKeyValueStore.default
     private let metricsKey = "metrics"
     private let overridesKey = "overrides"
     private let journalKey = "journal"
+    private let goalsKey = "goals"
     private var observer: (any NSObjectProtocol)?
 
     func start(onExternalChange: @escaping @MainActor () -> Void) {
@@ -49,6 +50,18 @@ final class CloudSettingsSync {
         let merged = Journal.merge(local, remoteJournal)
         guard let data = try? Self.encoder.encode(merged), data != store.data(forKey: journalKey) else { return }
         store.set(data, forKey: journalKey)
+    }
+
+    /// Nil when the stored goals can't be read; they are then left alone.
+    var remoteGoals: GoalSet? {
+        GoalSet.stored(store.data(forKey: goalsKey), decoder: Self.decoder)
+    }
+
+    func push(goals local: GoalSet) {
+        guard let remote = remoteGoals else { return }
+        let merged = GoalSet.merge(local, remote)
+        guard let data = try? Self.encoder.encode(merged), data != store.data(forKey: goalsKey) else { return }
+        store.set(data, forKey: goalsKey)
     }
 
     private static let encoder: JSONEncoder = {

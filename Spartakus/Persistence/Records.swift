@@ -219,6 +219,20 @@ final class JournalTagRecord {
     var tag: JournalTag? { try? JSONDecoder().decode(JournalTag.self, from: payload) }
 }
 
+/// One goal (`Goal` as JSON), deleted ones as markers. Synced through iCloud key-value storage, merged by id.
+@Model
+final class GoalRecord {
+    @Attribute(.unique) var id: String
+    var payload: Data
+
+    init(_ goal: Goal) throws {
+        id = goal.id
+        payload = try JSONEncoder().encode(goal)
+    }
+
+    var goal: Goal? { try? JSONDecoder().decode(Goal.self, from: payload) }
+}
+
 @Model
 final class OverrideRecord {
     var sequence: Int
@@ -325,6 +339,6 @@ enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
         WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self,
         OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, TrainingRecord.self,
-        UploadedPackageRecord.self, JournalEntryRecord.self, JournalTagRecord.self,
+        UploadedPackageRecord.self, JournalEntryRecord.self, JournalTagRecord.self, GoalRecord.self,
     ]
 }

@@ -34,6 +34,7 @@ final class AppModel {
     private(set) var trainings: [Training] = []
     private(set) var healthNeedsAuthorization = false
     private(set) var journal = Journal()
+    private(set) var goals = GoalSet()
     /// Auto tags and the impact analysis over the whole history; refreshed with the trends.
     private(set) var journalInsights: JournalInsights?
     /// The metrics settings the cached loads were computed with.
@@ -59,6 +60,7 @@ final class AppModel {
         // one full pass fills them in.
         if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
         await refreshJournal()
+        await refreshGoals()
         await sync()
     }
 
@@ -348,6 +350,38 @@ final class AppModel {
         await refreshJournal()
     }
 
+    // MARK: Goals
+
+    func refreshGoals() async {
+        do {
+            goals = try await store.goals()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func save(goal: Goal) async {
+        var changed = goal
+        changed.modifiedAt = .now
+        await storeGoals(GoalSet([changed]))
+    }
+
+    func delete(goal: Goal) async {
+        var deleted = goal
+        deleted.isDeleted = true
+        deleted.modifiedAt = .now
+        await storeGoals(GoalSet([deleted]))
+    }
+
+    private func storeGoals(_ change: GoalSet) async {
+        do {
+            goals = try await store.merge(goals: change)
+            cloudSettings.push(goals: goals)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     /// The Alkoholpause experiment is not built yet; the button only remembers that it was asked for.
     func startExperiment(tag: TagKey) {
         UserDefaults.standard.set(Date.now, forKey: "experiment.\(tag)")
@@ -482,6 +516,12 @@ final class AppModel {
             journalChanged = merged != journal
             journal = merged
             cloudSettings.push(journal: merged)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        do {
+            goals = try await store.merge(goals: cloudSettings.remoteGoals ?? GoalSet())
+            cloudSettings.push(goals: goals)
         } catch {
             errorMessage = error.localizedDescription
         }

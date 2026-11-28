@@ -34,7 +34,12 @@ public struct DerivedDays: Hashable, Sendable {
     /// `allDayHeartRateFrom`: the day of the first heart rate that is not workout heart rate.
     public init(_ days: Set<LocalDate>, allDayHeartRateFrom: LocalDate?, today: LocalDate) {
         let past = days.filter { $0 <= today }.sorted()
-        full = allDayHeartRateFrom.map { boundary in past.filter { $0 >= boundary } } ?? []
-        trainingsOnly = allDayHeartRateFrom.map { boundary in past.filter { $0 < boundary } } ?? past
+        full = past.filter { Self.hasDayValues($0, allDayHeartRateFrom: allDayHeartRateFrom) }
+        trainingsOnly = past.filter { !Self.hasDayValues($0, allDayHeartRateFrom: allDayHeartRateFrom) }
+    }
+
+    /// Whether a day gets a day strain, training load and auto tags; before all-day heart rate it only has trainings.
+    public static func hasDayValues(_ day: LocalDate, allDayHeartRateFrom: LocalDate?) -> Bool {
+        allDayHeartRateFrom.map { day >= $0 } ?? false
     }
 }

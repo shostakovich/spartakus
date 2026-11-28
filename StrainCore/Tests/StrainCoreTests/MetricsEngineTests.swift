@@ -86,6 +86,6 @@ struct MetricsEngineTests {
         #expect(dashboard.recovery.score?.sleepNeedHours == need.totalHours)
         #expect(dashboard.load?.trimp == 0)
         #expect(dashboard.bounds.resting == 51)
-        #expect(dashboard.target.range.lowerBound > 0)
+        #expect((dashboard.target?.range.lowerBound ?? 0) > 0)
     }
 }

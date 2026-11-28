@@ -387,7 +387,8 @@ actor DataStore: ModelActor, CanonicalStore {
         let nightHeartRates = try lastNight.map { try heartRates(in: DateInterval(start: $0.sleepStart, end: max($0.sleepStart, $0.sleepEnd))) } ?? []
         return engine.dashboard(day: day, workouts: input.workouts, heartRates: input.heartRates,
                                 overrides: try overrides(), nights: nights, loads: loads, workoutPeaks: try workoutPeaks(),
-                                nightHeartRates: nightHeartRates)
+                                nightHeartRates: nightHeartRates,
+                                hasDayValues: DerivedDays.hasDayValues(day, allDayHeartRateFrom: try allDayHeartRateDay()))
     }
 
     // MARK: Journal
@@ -411,6 +412,26 @@ actor DataStore: ModelActor, CanonicalStore {
         for (id, tag) in merged.customTags where local.customTags[id] != tag {
             try modelContext.delete(model: JournalTagRecord.self, where: #Predicate { $0.id == id })
             modelContext.insert(try JournalTagRecord(tag))
+        }
+        try modelContext.save()
+        return merged
+    }
+
+    // MARK: Goals
+
+    func goals() throws -> GoalSet {
+        GoalSet(try modelContext.fetch(FetchDescriptor<GoalRecord>()).compactMap(\.goal))
+    }
+
+    /// Stores the merge of the local goals and `other`. Returns the merged goals.
+    @discardableResult
+    func merge(goals other: GoalSet) throws -> GoalSet {
+        let local = try goals()
+        let merged = GoalSet.merge(local, other)
+        guard merged != local else { return local }
+        for (id, goal) in merged.goals where local.goal(id: id) != goal {
+            try modelContext.delete(model: GoalRecord.self, where: #Predicate { $0.id == id })
+            modelContext.insert(try GoalRecord(goal))
         }
         try modelContext.save()
         return merged

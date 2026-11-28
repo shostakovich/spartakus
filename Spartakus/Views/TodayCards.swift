@@ -67,15 +67,22 @@ struct TodayRings: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
     private var strain: some View {
-        let range = dashboard.target.range
-        return titled("Strain") {
-            MetricRing(progress: dashboard.strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
-                       size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
-                number(Format.strain(dashboard.strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+        if let strain = dashboard.strain, let range = dashboard.target?.range {
+            titled("Strain") {
+                MetricRing(progress: strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
+                           size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
+                    number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+                }
             }
+            .accessibilityElement(children: .combine)
+        } else {
+            titled("Strain") {
+                MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) { number("–", caption: "Kein Tagespuls") }
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 
     private var sleep: some View {
@@ -276,16 +283,17 @@ struct NeedLegend: View {
 
 struct StrainTargetCard: View {
     let dashboard: Dashboard
+    let target: StrainTarget
+    let strain: Double
     var compact = false
 
     var body: some View {
-        let range = dashboard.target.range
-        let strain = dashboard.strain.strain
+        let range = target.range
         Panel {
             HStack(alignment: .firstTextBaseline) {
                 Text("Ziel-Strain").font(.headline)
                 Spacer()
-                Text(compact ? "\(rangeText(range)) · Vorschlag \(dashboard.target.suggestion.text)" : rangeText(range))
+                Text(compact ? "\(rangeText(range)) · Vorschlag \(target.suggestion.text)" : rangeText(range))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
             status(strain: strain, range: range)
@@ -311,9 +319,9 @@ struct StrainTargetCard: View {
     }
 
     private var suggestion: String {
-        switch dashboard.target.suggestion {
+        switch target.suggestion {
         case let .zoneSession(minutes, zone): "Vorschlag: ~\(minutes) min in Zone \(zone)"
-        default: dashboard.target.suggestion.text
+        default: target.suggestion.text
         }
     }
 

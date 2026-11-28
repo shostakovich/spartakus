@@ -151,6 +151,25 @@ struct TrainingHistoryTests {
 
         #expect((result.workouts.first?.training.effort ?? 0) > 0)
     }
+
+    @Test func oldDaysShowTheirTrainingsButNoDayStrainOrTrainingLoad() throws {
+        let engine = MetricsEngine(settings: MetricsSettings(), timeZone: Fixtures.utc)
+        let day = LocalDate(year: 2019, month: 5, day: 1), boundary = LocalDate(year: 2026, month: 7, day: 1)
+        let workout = Fixtures.workout(.appleWatch, "w", "running", "2019-05-01T10:00:00Z", "2019-05-01T10:30:00Z")
+        let raw = (0..<30).map { Fixtures.hr(.appleWatch, "h\($0)", "2019-05-01T10:\(String(format: "%02d", $0)):00Z", 160, .workout) }
+        #expect(!DerivedDays.hasDayValues(day, allDayHeartRateFrom: boundary))
+        #expect(!DerivedDays.hasDayValues(day, allDayHeartRateFrom: nil))
+        #expect(DerivedDays.hasDayValues(boundary, allDayHeartRateFrom: boundary))
+
+        let dashboard = engine.dashboard(day: day, workouts: [workout], heartRates: WorkoutHeartRate.condense(raw, inside: [workout]),
+                                         overrides: [], nights: [], loads: [], hasDayValues: false)
+
+        #expect(dashboard.strain == nil)
+        #expect(dashboard.load == nil)
+        #expect(dashboard.target == nil)
+        #expect(dashboard.recovery.score == nil)
+        #expect((dashboard.workouts.first?.training.effort ?? 0) > 0)
+    }
 }
 
 @Suite("Training history in day packages")

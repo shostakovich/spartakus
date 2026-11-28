@@ -49,12 +49,13 @@ public struct DayComputation: Hashable, Sendable {
 
 public struct Dashboard: Hashable, Sendable {
     public var day: LocalDate
-    public var strain: DayStrain
+    /// Nil before all-day heart rate exists, like `load` and `target`.
+    public var strain: DayStrain?
     public var workouts: [WorkoutSummary]
     public var recovery: RecoveryResult
     public var night: ResolvedNight?
     public var sleepPerformance: Double?
-    public var target: StrainTarget
+    public var target: StrainTarget?
     public var load: TrainingLoadPoint?
     public var bounds: HeartRateBounds
     /// The medication segment the day lies in (`.unbounded` without phases).
@@ -281,28 +282,30 @@ public struct MetricsEngine: Sendable {
     /// `nightHeartRates` cover the night that ended on `day` (for its lowest heart rate).
     public func dashboard(day: LocalDate, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
                           nights: [NightlyRecovery], loads: [DailyLoad], workoutPeaks: [WorkoutPeak] = [],
-                          nightHeartRates: [HeartRateSample] = []) -> Dashboard {
+                          nightHeartRates: [HeartRateSample] = [], hasDayValues: Bool = true) -> Dashboard {
         let resolved = resolvedNights(nights)
         let naps = naps(nights, nights: resolved)
         let bounds = bounds(nights: resolved, asOf: day, workoutPeaks: workoutPeaks)
         let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: bounds)
+        let dayStrain = hasDayValues ? computation.strain : nil
         var strains = strains(loads.filter { $0.day != day })
-        strains[day] = computation.strain.strain
+        strains[day] = dayStrain?.strain
         let needs = sleepNeeds(nights: resolved, strains: strains, naps: naps)
-        let history = loads.filter { $0.day != day } + [DailyLoad(day: day, trimp: computation.strain.trimp)]
+        let history = loads.filter { $0.day != day } + [dayStrain.map { DailyLoad(day: day, trimp: $0.trimp) }].compactMap { $0 }
         let inputs = recoveryInputs(nights: resolved, strains: strains, loads: history, naps: naps)
         let calculator = recoveryCalculator
         let recovery = calculator.recovery(for: day, inputs: inputs, medication: settings.medication)
         let segment = schedule.segment(on: day)
         let night = resolved.first { $0.night == day }
 
-        let loadPoint = TrainingLoadCalculator(config: settings.load).series(history, through: day).last { $0.day == day }
+        let loadPoint = hasDayValues ? TrainingLoadCalculator(config: settings.load).series(history, through: day).last { $0.day == day } : nil
 
-        let target = TargetStrainAdvisor(calculator: strainCalculator(bounds))
-            .target(recovery: recovery.score?.zone, acwr: loadPoint?.acwrBand, currentStrain: computation.strain.strain)
+        let target = dayStrain.map {
+            TargetStrainAdvisor(calculator: strainCalculator(bounds)).target(recovery: recovery.score?.zone, acwr: loadPoint?.acwrBand, currentStrain: $0.strain)
+        }
 
         return Dashboard(
-            day: day, strain: computation.strain, workouts: computation.workouts, recovery: recovery, night: night,
+            day: day, strain: dayStrain, workouts: computation.workouts, recovery: recovery, night: night,
             sleepPerformance: needs.sleptHours(for: day).map { min(100, 100 * $0 / needs.need(for: day).totalHours) },
             target: target, load: loadPoint, bounds: bounds, segment: segment,
             maxHeartRate: boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks),

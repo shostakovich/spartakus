@@ -238,7 +238,7 @@ struct SleepTests {
         #expect(sleep.debtHours > 1)
         #expect(sleep.need.paybackHours > 0)
         #expect(sleep.tonight.night == d(1))
-        #expect(sleep.tonight.previousDayStrain == dashboard.strain.strain)
+        #expect(sleep.tonight.previousDayStrain == dashboard.strain?.strain)
         #expect(sleep.bedtime?.latencyMinutes == 30)
         #expect(sleep.regularity?.startDeltaMinutes == 0)
         #expect(sleep.nadir != nil)
