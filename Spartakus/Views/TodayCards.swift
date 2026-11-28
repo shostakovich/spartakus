@@ -577,17 +577,17 @@ struct WorkoutRow: View {
     let summary: WorkoutSummary
 
     var body: some View {
-        let workout = summary.cluster.primary
+        let training = summary.training
         let sources = summary.cluster.members.count
         HStack(spacing: 12) {
-            Image(systemName: workout.category.symbol)
+            Image(systemName: training.category.symbol)
                 .font(.title3)
                 .foregroundStyle(Color.strainText)
                 .frame(width: 40, height: 40)
                 .background(Color.strain.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(workout.category.label).font(.headline)
-                Text("\(Format.clock(summary.cluster.start)) · \(Format.duration(summary.cluster.duration))\(sources > 1 ? " · aus \(sources) Quellen" : "")")
+                Text(training.sport.value.label).font(.headline)
+                Text("\(Format.clock(training.start)) · \(Format.duration(training.duration))\(sources > 1 ? " · aus \(sources) Quellen" : "")")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Spacer()

@@ -55,6 +55,7 @@ actor DataStore: ModelActor, CanonicalStore {
                 sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
             })) where !keep.contains(record.key) {
                 touched.insert(LocalDate(record.start, in: timeZone))
+                record.workout.map { _ = touched.insert($0.localDay(fallback: timeZone)) }
                 modelContext.delete(record)
             }
         case .heartRate:
@@ -104,6 +105,7 @@ actor DataStore: ModelActor, CanonicalStore {
         var touched = Set<LocalDate>()
         for record in try modelContext.fetch(FetchDescriptor<WorkoutRecord>(predicate: #Predicate { keys.contains($0.key) })) {
             touched.insert(LocalDate(record.start, in: timeZone))
+            record.workout.map { _ = touched.insert($0.localDay(fallback: timeZone)) }
             modelContext.delete(record)
         }
         for record in try modelContext.fetch(FetchDescriptor<HeartRateRecord>(predicate: #Predicate { keys.contains($0.key) })) {
@@ -136,6 +138,13 @@ actor DataStore: ModelActor, CanonicalStore {
         try modelContext.delete(model: ActivityRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: VitalRecord.self, where: #Predicate { $0.sourceRaw == raw })
         try modelContext.delete(model: MindfulRecord.self, where: #Predicate { $0.sourceRaw == raw })
+        try modelContext.save()
+        // A recompute only reaches back to the earliest data left, so older trainings would stay cached.
+        if let first = try earliestDataDay()?.description {
+            try modelContext.delete(model: TrainingRecord.self, where: #Predicate { $0.day < first })
+        } else {
+            try modelContext.delete(model: TrainingRecord.self)
+        }
         try modelContext.save()
     }
 
@@ -187,12 +196,20 @@ actor DataStore: ModelActor, CanonicalStore {
         }
     }
 
-    /// False until every cached day carries its workout peaks and lowest night heart rate (stores from before
-    /// medication phases or the journal).
+    /// False until every cached day carries its workout peaks, lowest night heart rate and trainings (stores from
+    /// before medication phases, the journal or trainings).
     func hasDerivedMetrics() throws -> Bool {
         try !modelContext.fetch(FetchDescriptor<DailyLoadRecord>()).contains {
             $0.workoutPeaks == nil || ($0.nadirVersion ?? 0) < DailyLoadRecord.currentNadirVersion
+                || ($0.trainingVersion ?? 0) < DailyLoadRecord.currentTrainingVersion
         }
+    }
+
+    func trainings(from first: LocalDate, through last: LocalDate) throws -> [Training] {
+        let lower = first.description, upper = last.description
+        return try modelContext.fetch(FetchDescriptor<TrainingRecord>(predicate: #Predicate { $0.day >= lower && $0.day <= upper },
+                                                                      sortBy: [SortDescriptor(\.start)]))
+            .compactMap(\.training)
     }
 
     func activities(on day: LocalDate) throws -> [DailyActivity] {
@@ -255,7 +272,7 @@ actor DataStore: ModelActor, CanonicalStore {
 
     // MARK: Derived metrics
 
-    /// Recomputes and caches daily TRIMP/strain and workout peaks for the given days. When the new peaks change
+    /// Recomputes and caches daily TRIMP/strain, workout peaks and trainings for the given days. When the new peaks change
     /// a phase's max HR estimate, the other days of that phase are recomputed too.
     /// Days before the first heart-rate sample have no load and are skipped (nights reach back years).
     func recomputeLoads(days: Set<LocalDate>, engine: MetricsEngine) throws {
@@ -281,6 +298,8 @@ actor DataStore: ModelActor, CanonicalStore {
             try modelContext.delete(model: DailyLoadRecord.self, where: #Predicate { $0.day == key })
             modelContext.insert(DailyLoadRecord(day: day, trimp: result.strain.trimp, strain: result.strain.strain,
                                                 workoutPeaks: dayPeaks.map(\.bpm), nadir: nadir))
+            try modelContext.delete(model: TrainingRecord.self, where: #Predicate { $0.day == key })
+            for summary in result.workouts { modelContext.insert(try TrainingRecord(summary.training)) }
         }
         try modelContext.save()
 

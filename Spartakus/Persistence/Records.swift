@@ -282,8 +282,11 @@ final class DailyLoadRecord {
     var nightNadir: Data?
     /// nil = computed before the lowest heart rate was cached.
     var nadirVersion: Int?
+    /// nil = computed before the day's trainings were cached.
+    var trainingVersion: Int?
 
     static let currentNadirVersion = 1
+    static let currentTrainingVersion = 1
 
     init(day: LocalDate, trimp: Double, strain: Double, workoutPeaks: [Double], nadir: NightNadir?) {
         self.day = day.description
@@ -292,15 +295,36 @@ final class DailyLoadRecord {
         self.workoutPeaks = workoutPeaks
         nightNadir = nadir.flatMap { try? JSONEncoder().encode($0) }
         nadirVersion = Self.currentNadirVersion
+        trainingVersion = Self.currentTrainingVersion
     }
 
     var nadir: NightNadir? { nightNadir.flatMap { try? JSONDecoder().decode(NightNadir.self, from: $0) } }
 }
 
+/// A day's trainings, cached next to its `DailyLoadRecord` and recomputed with it.
+@Model
+final class TrainingRecord {
+    #Index<TrainingRecord>([\.day], [\.start])
+    @Attribute(.unique) var id: String
+    var day: String
+    var start: Date
+    /// `Training` as JSON.
+    var payload: Data
+
+    init(_ training: Training) throws {
+        id = training.id
+        day = training.day.description
+        start = training.start
+        payload = try JSONEncoder().encode(training)
+    }
+
+    var training: Training? { try? JSONDecoder().decode(Training.self, from: payload) }
+}
+
 enum PersistenceModels {
     static let models: [any PersistentModel.Type] = [
         WorkoutRecord.self, HeartRateRecord.self, NightRecord.self, ActivityRecord.self, VitalRecord.self, MindfulRecord.self,
-        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, UploadedPackageRecord.self,
-        JournalEntryRecord.self, JournalTagRecord.self,
+        OverrideRecord.self, AnchorRecord.self, DailyLoadRecord.self, TrainingRecord.self,
+        UploadedPackageRecord.self, JournalEntryRecord.self, JournalTagRecord.self,
     ]
 }

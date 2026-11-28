@@ -38,6 +38,7 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
 public struct WorkoutSummary: Identifiable, Hashable, Sendable {
     public var cluster: WorkoutCluster
     public var strain: WorkoutStrain
+    public var training: Training
     public var id: String { cluster.id }
 }
 
@@ -123,13 +124,15 @@ public struct MetricsEngine: Sendable {
     public var timeZone: TimeZone
     public var sleepConfig: SleepConfig
     public var readinessConfig: ReadinessConfig
+    public var trainingConfig: TrainingConfig
 
     public init(settings: MetricsSettings, timeZone: TimeZone = .current, sleepConfig: SleepConfig = .init(),
-                readinessConfig: ReadinessConfig = .init()) {
+                readinessConfig: ReadinessConfig = .init(), trainingConfig: TrainingConfig = .init()) {
         self.settings = settings
         self.timeZone = timeZone
         self.sleepConfig = sleepConfig
         self.readinessConfig = readinessConfig
+        self.trainingConfig = trainingConfig
     }
 
     /// Days of nights a dashboard needs: the baseline of the oldest day of the HRV status chart.
@@ -271,7 +274,7 @@ public struct MetricsEngine: Sendable {
         let minutes = heartRateMinutes(heartRates, clusters: allClusters)
         let summaries = allClusters
             .filter { $0.localDay(fallback: timeZone) == day }
-            .map { WorkoutSummary(cluster: $0, strain: calculator.workoutStrain(over: $0.interval, minutes: minutes)) }
+            .map { summary($0, strain: calculator.workoutStrain(over: $0.interval, minutes: minutes)) }
         return DayComputation(strain: calculator.dayStrain(minutes, day: day, timeZone: timeZone), workouts: summaries)
     }
 
@@ -324,9 +327,14 @@ public struct MetricsEngine: Sendable {
         let minutes = heartRateMinutes(heartRates, clusters: allClusters)
         let inWorkout = minutes.filter { cluster.interval.contains($0.start) }
         return WorkoutDetail(
-            summary: WorkoutSummary(cluster: cluster, strain: strainCalculator(bounds).workoutStrain(over: cluster.interval, minutes: minutes)),
+            summary: summary(cluster, strain: strainCalculator(bounds).workoutStrain(over: cluster.interval, minutes: minutes)),
             heartRate: inWorkout, zones: HeartRateZones(maxHeartRate: bounds.max)
         )
+    }
+
+    private func summary(_ cluster: WorkoutCluster, strain: WorkoutStrain) -> WorkoutSummary {
+        WorkoutSummary(cluster: cluster, strain: strain,
+                       training: TrainingBuilder(config: trainingConfig).training(cluster, strain: strain, timeZone: timeZone))
     }
 
     private func strainCalculator(_ bounds: HeartRateBounds) -> StrainCalculator {

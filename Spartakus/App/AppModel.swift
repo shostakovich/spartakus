@@ -384,19 +384,23 @@ final class AppModel {
     // MARK: Dedup overrides
 
     func split(member: SourceRef, from cluster: WorkoutCluster) async {
-        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), day: cluster.localDay(fallback: .current))
+        await applyOverride(.detach(member: member, from: cluster.memberRefs.filter { $0 != member }), clusters: [cluster])
     }
 
     func merge(_ clusters: [WorkoutCluster]) async {
-        guard let day = clusters.first?.localDay(fallback: .current) else { return }
-        await applyOverride(.merge(clusters.flatMap(\.memberRefs)), day: day)
+        guard !clusters.isEmpty else { return }
+        await applyOverride(.merge(clusters.flatMap(\.memberRefs)), clusters: clusters)
     }
 
-    private func applyOverride(_ override: DedupOverride, day: LocalDate) async {
+    /// The clusters that come out of an override may start on another member, in another time zone.
+    private func applyOverride(_ override: DedupOverride, clusters: [WorkoutCluster]) async {
+        let days = clusters.flatMap { cluster in
+            [cluster.localDay(fallback: .current)] + cluster.members.map { $0.localDay(fallback: .current) }
+        }
         do {
             try await store.addOverride(override)
             cloudSettings.push(overrides: try await store.loggedOverrides())
-            try await store.recomputeLoads(days: [day], engine: engine)
+            try await store.recomputeLoads(days: Set(days.flatMap { [$0.adding(days: -1), $0, $0.adding(days: 1)] }), engine: engine)
             await refresh()
         } catch {
             errorMessage = error.localizedDescription

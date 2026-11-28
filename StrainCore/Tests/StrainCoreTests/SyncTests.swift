@@ -51,6 +51,16 @@ struct SyncCoordinatorTests {
 
         #expect(report.affectedDays == [LocalDate(year: 2026, month: 11, day: 2)])
     }
+
+    @Test func affectedDaysIncludeTheDayOfAWorkoutInItsOwnTimeZone() {
+        // 23:30 in Berlin is 07:30 the next morning in Tokyo.
+        let batch = ImportBatch(workouts: [Fixtures.workout(.appleWatch, "w", "running", "2026-11-20T22:30:00Z", "2026-11-20T22:50:00Z",
+                                                            timeZone: "Asia/Tokyo")])
+
+        let days = batch.affectedDays(in: Fixtures.berlin)
+
+        #expect(days == [LocalDate(year: 2026, month: 11, day: 20), LocalDate(year: 2026, month: 11, day: 21)])
+    }
 }
 
 @Suite("Garmin importer (phase 2 contract)")

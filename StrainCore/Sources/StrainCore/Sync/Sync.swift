@@ -58,7 +58,10 @@ public struct ImportBatch: Sendable, Hashable {
         func add(_ interval: DateInterval) {
             days.formUnion(LocalDate.range(LocalDate(interval.start, in: timeZone), through: LocalDate(interval.end, in: timeZone)))
         }
-        workouts.forEach { add($0.interval) }
+        workouts.forEach {
+            add($0.interval)
+            days.insert($0.localDay(fallback: timeZone))
+        }
         heartRates.forEach { days.insert(LocalDate($0.timestamp, in: timeZone)) }
         nights.forEach { days.insert($0.night) }
         activities.forEach { days.insert($0.day) }
