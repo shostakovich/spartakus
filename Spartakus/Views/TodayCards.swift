@@ -30,7 +30,9 @@ struct TodayRings: View {
         VStack(spacing: 8) {
             ring()
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            if title == "Recovery", dashboard.phase?.isBetaBlocker == true { PhaseLabel(text: "Betablocker").padding(.top, -4) }
+            if title == "Recovery", dashboard.phase?.isBetaBlocker == true {
+                PhaseLabel(text: "Betablocker").lineLimit(1).minimumScaleFactor(0.5).padding(.top, -4)
+            }
         }
         .frame(maxWidth: .infinity)
     }
@@ -66,7 +68,8 @@ struct TodayRings: View {
     }
 }
 
-/// The number in the middle of a ring; it grows with the ring.
+/// The number in the middle of a ring. It grows with the ring and not with the text size: the ring is a drawing
+/// of fixed size, and its title underneath is the text that grows.
 struct RingNumber: View {
     let value: String
     var unit: String?
@@ -84,6 +87,7 @@ struct RingNumber: View {
         .minimumScaleFactor(0.6)
         .lineLimit(1)
         .padding(.horizontal, 12)
+        .dynamicTypeSize(.large)
     }
 }
 
@@ -122,7 +126,7 @@ struct SleepLine: View {
             NavigationLink(value: SleepRoute(day: dashboard.day)) {
                 HStack(spacing: 10) {
                     Image(systemName: "moon.fill").foregroundStyle(Color.sleepText)
-                    Text(line).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line).font(.subheadline).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
@@ -233,8 +237,7 @@ struct BedtimeCard: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.clock(plan.bedtime))
-                    .font(.system(size: 52, weight: .bold, design: .rounded)).monospacedDigit()
-                    .minimumScaleFactor(0.6)
+                    .heroNumber(52)
                 Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }
@@ -284,7 +287,7 @@ struct NeedLegend: View {
     let need: SleepNeed
 
     var body: some View {
-        HStack(spacing: 14) {
+        FlowLayout(spacing: 14, lineSpacing: 4) {
             LegendDot(color: .sleep, text: "Basis \(Format.hm(need.baseHours))")
             LegendDot(color: .strain, text: "Strain \(Format.signedHM(need.strainHours))")
             LegendDot(color: .harm, text: "Schuld \(Format.signedHM(need.paybackHours))")
@@ -292,7 +295,6 @@ struct NeedLegend: View {
         .font(.footnote)
         .foregroundStyle(Color.sleepSoft)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
     }
 }
 
@@ -301,6 +303,8 @@ struct NeedLegend: View {
 struct StrainTargetCard: View {
     let dashboard: Dashboard
     var compact = false
+    /// The row of the scale grows with the text size.
+    @ScaledMetric(relativeTo: .caption) private var scaleHeight: CGFloat = 14
 
     var body: some View {
         let range = dashboard.target.range
@@ -381,15 +385,18 @@ struct StrainTargetCard: View {
             .frame(height: 34)
             GeometryReader { proxy in
                 let w = proxy.size.width
+                // The scale only: the value itself is in the ring and in the sentence above. An end of the scale
+                // gives way when a bound of the target would sit on it.
+                let lower = range.lowerBound / maximum, upper = range.upperBound / maximum
+                let room = 2.2 * scaleHeight / max(w, 1)
                 ZStack(alignment: .topLeading) {
-                    label("0", at: 0, width: w, align: .leading)
-                    label(Format.strain(strain), at: strain / maximum, width: w, color: .primary)
-                    label(Int(range.lowerBound).formatted(), at: range.lowerBound / maximum, width: w, color: .strainText)
-                    label(Int(range.upperBound).formatted(), at: range.upperBound / maximum, width: w, color: .strainText)
-                    label("21", at: 1, width: w, align: .trailing)
+                    if lower > room { label("0", at: 0, width: w, align: .leading) }
+                    label(Int(range.lowerBound).formatted(), at: lower, width: w, color: .strainText)
+                    label(Int(range.upperBound).formatted(), at: upper, width: w, color: .strainText)
+                    if upper < 1 - room { label(Int(maximum).formatted(), at: 1, width: w, align: .trailing) }
                 }
             }
-            .frame(height: 14)
+            .frame(height: scaleHeight)
         }
         .accessibilityElement()
         .accessibilityLabel("Strain \(Format.strain(strain)), Zielbereich \(rangeText(range))")

@@ -163,12 +163,11 @@ struct LegendDot: View {
     }
 }
 
-/// "DATEN" for tags derived from data.
+/// "Daten" for tags derived from data.
 struct DataBadge: View {
     var body: some View {
-        Text("DATEN")
-            .font(.system(size: 9, weight: .bold))
-            .tracking(0.4)
+        Text("Daten")
+            .font(.caption2.weight(.semibold))
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.secondary.opacity(0.6)))
@@ -256,6 +255,32 @@ struct BandStripes: View {
             Color.stripe.frame(height: 1.1)
             Color.stripe.frame(height: 1.1)
         }
+    }
+}
+
+// MARK: Numbers
+
+/// A card's one big number: larger than any text style, and it still grows with the user's text size. It shrinks
+/// before it would leave its card.
+private struct HeroNumber: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+
+    init(size: CGFloat) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .largeTitle)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .font(.system(size: size, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+    }
+}
+
+extension View {
+    func heroNumber(_ size: CGFloat) -> some View {
+        modifier(HeroNumber(size: size))
     }
 }
 

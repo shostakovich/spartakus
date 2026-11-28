@@ -70,6 +70,8 @@ struct SleepDetailView: View {
                             .padding(.top, 6)
                     }
                 }
+                // Inside a ring of fixed size the text cannot grow with the text size.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             .padding(.top, 6)
         }
@@ -156,7 +158,7 @@ struct SleepDetailView: View {
             PanelHeader(title: "Schlafschuld", detail: "14 Nächte")
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(Format.hm(sleep.debtHours)) h")
-                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    .heroNumber(34)
                     .foregroundStyle(sleep.debtHours >= 5.0 / 60 ? Color.harmText : Color.primary)
                 Text(Narrative.debtPlan(sleep)).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -213,7 +215,7 @@ struct SleepDetailView: View {
         Panel {
             PanelHeader(title: "Tiefpunkt-Timing", detail: "Puls in der Nacht")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(Int(nadir.bpm.rounded())) bpm").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(Int(nadir.bpm.rounded())) bpm").heroNumber(34)
                 Text("\(nadir.isLate ? "erst " : "")um \(Format.clock(nadir.time))").font(.subheadline).foregroundStyle(.secondary)
                 Text(nadir.isLate ? "spät" : "früh")
                     .font(.footnote.weight(.semibold))

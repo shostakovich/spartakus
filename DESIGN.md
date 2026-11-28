@@ -152,17 +152,20 @@ Text uses the system text styles so it follows Dynamic Type.
 
 - **Title**: the large navigation title of top-level screens; detail screens are inline.
 - **Card title** and **the Igel's line**: `headline`.
-- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt and 52 pt
-  for the one hero number of a card.
-- **Ring number**: bold at 26 % of the ring's diameter, the unit at 14.5 %.
+- **Values**: bold, monospaced digits: `title3` in tiles, `title2` for a card's main statement, 34 pt to 52 pt
+  for the one hero number of a card (`heroNumber`: it grows with the text size and shrinks before it leaves
+  its card).
+- **Ring number**: bold at 26 % of the ring's diameter, the unit at 14.5 %. A ring is a drawing of fixed size:
+  what is inside it does not grow with the text size; its title underneath does.
 - **Sentences**: `body` in `secondary` for the factual sentence on Heute, `subheadline` inside cards.
 
 ### Named Rules
 
 - **A real minus.** Negative values use "−", never a hyphen.
 - **Sentence case.** No upper-case labels and no small label above a heading.
-- **Known gap:** eleven numbers have fixed point sizes and do not grow with Dynamic Type; the `DATEN` badge is
-  9 pt, below the 11 pt floor.
+- **Checked at accessibility text sizes**: nothing on Heute is cut off; legends wrap, the scale of the
+  Ziel-Strain bar drops an end label rather than let two overlap. Schlaf, Training, Trends and the journal have
+  not been checked at these sizes.
 
 ## Layout
 

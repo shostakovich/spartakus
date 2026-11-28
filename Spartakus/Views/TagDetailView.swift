@@ -70,7 +70,7 @@ struct TagDetailContent: View {
                     Spacer()
                     if impact.difference != nil {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(Format.signedInt(difference)).font(.system(size: 34, weight: .bold, design: .rounded))
+                            Text(Format.signedInt(difference)).heroNumber(34)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
                             Text("Punkte").font(.caption).foregroundStyle(.secondary)
                         }
@@ -84,7 +84,7 @@ struct TagDetailContent: View {
                     Text(name).font(.largeTitle.bold())
                     if impact.difference != nil {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(Format.signedInt(difference)).font(.system(size: 44, weight: .bold, design: .rounded))
+                            Text(Format.signedInt(difference)).heroNumber(44)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
                             Text("Recovery-Punkte").font(.title3.weight(.semibold))
                         }
