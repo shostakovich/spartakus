@@ -30,7 +30,14 @@ enum Narrative {
         }
     }
 
-    private static func lowerFirst(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
+    /// The phrase for a problem after "…, aber": lower case, unless it starts with a noun.
+    private static func midSentence(_ contributor: RecoveryContributor) -> String {
+        let text = phrase(contributor, good: false)
+        switch contributor {
+        case .hrvBalance, .sleepBalance, .activityBalance: return text
+        default: return text.prefix(1).lowercased() + text.dropFirst()
+        }
+    }
 
     /// "Ausgeglichene HRV, aber erhöhter Ruhepuls." A limit gets its own sentence.
     static func headline(_ recovery: RecoveryResult) -> String {
@@ -48,7 +55,7 @@ enum Narrative {
             let worst = score.byDeduction.first { $0.deduction >= 3 && $0.score < 85 }
             switch (best, worst) {
             case let (best?, worst?):
-                return "\(phrase(best.contributor, good: true)), aber \(lowerFirst(phrase(worst.contributor, good: false)))."
+                return "\(phrase(best.contributor, good: true)), aber \(midSentence(worst.contributor))."
             case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles im Bereich deiner Basis."
             case let (nil, worst?): return "\(phrase(worst.contributor, good: false))."
             default: return "Alles im Bereich deiner Basis."
