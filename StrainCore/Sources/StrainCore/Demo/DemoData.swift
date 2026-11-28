@@ -9,10 +9,12 @@ public struct DemoData: Sendable {
     public let journal: Journal
     public let batch: ImportBatch
 
-    public init(now: Date = .now, timeZone: TimeZone = .current) {
+    /// `betaBlockerDays`: how long ago the beta blocker started. A few days give the resting heart rate jump that
+    /// asks the user to enter the phase.
+    public init(now: Date = .now, timeZone: TimeZone = .current, betaBlockerDays: Int = 150) {
         self.now = now
         self.timeZone = timeZone
-        let plan = DemoPlan(now: now, timeZone: timeZone)
+        let plan = DemoPlan(now: now, timeZone: timeZone, phaseDays: betaBlockerDays)
         settings = plan.settings
         journal = plan.journal
         batch = plan.batch
@@ -81,16 +83,17 @@ private struct DemoPlan {
     let today: LocalDate
     let timeZone: TimeZone
 
-    init(now: Date, timeZone: TimeZone) {
+    init(now: Date, timeZone: TimeZone, phaseDays: Int) {
         self.now = now
         self.timeZone = timeZone
+        self.phaseDays = phaseDays
         today = LocalDate(now, in: timeZone)
     }
 
     private let nightDays = 420
     private let heartRateDays = 90
     private let journalDays = 70
-    private let phaseDays = 150
+    private let phaseDays: Int
     private let restingUnderBetaBlocker = 46.0
     private let restingWithout = 54.0
     private let heartRateReserve = 106.0
