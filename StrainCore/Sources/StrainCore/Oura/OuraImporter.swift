@@ -2,7 +2,7 @@ import Foundation
 
 /// Date-window sync: every run re-fetches from the last sync minus `overlapDays` (Oura revises recent days)
 /// and replaces everything Oura delivered for that window, which makes it idempotent and catches deletions.
-public struct OuraImporter: NightBackfilling {
+public struct OuraImporter: HistoryBackfilling {
     public let id = "oura"
 
     private let client: any OuraFetching
@@ -12,8 +12,10 @@ public struct OuraImporter: NightBackfilling {
     private let overlapDays: Int
     private let heartRateChunkDays: Int
     private let nightHistoryDays: Int
+    /// Heart rate of old trainings is fetched in spans this long, only for spans with a training.
+    private let workoutHeartRateChunkDays = 30
 
-    /// `nightHistoryDays`: sleep and readiness are backfilled this far after the regular sync (see `NightBackfill`).
+    /// `nightHistoryDays`: nights and trainings are backfilled this far after the regular sync (see `HistoryBackfill`).
     public init(client: any OuraFetching, timeZone: TimeZone = .current, initialHistoryDays: Int = 120,
                 nightHistoryDays: Int = 10 * 365, overlapDays: Int = 3, heartRateChunkDays: Int = 7,
                 now: @escaping @Sendable () -> Date = Date.init) {
@@ -54,21 +56,52 @@ public struct OuraImporter: NightBackfilling {
         return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: syncTime))
     }
 
-    public func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult? {
+    public func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult? {
         guard let anchor, anchor.lastSync != nil else { return nil }
         let today = LocalDate(now(), in: timeZone)
-        guard let range = NightBackfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
-                                                  regularHistoryDays: initialHistoryDays, chunkDays: 365) else { return nil }
+        guard let range = backfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
+                                             regularHistoryDays: initialHistoryDays, chunkDays: 365) else { return nil }
+        let batch = switch backfill.kind {
+        case .nights: try await nights(in: range)
+        case .trainings: try await trainings(in: range, withHeartRate: !backfill.rereadsRegularWindow(anchor.tokens))
+        }
+        var next = anchor
+        backfill.markCovered(&next.tokens, from: range.lowerBound)
+        return ImportResult(batch: batch, anchor: next)
+    }
+
+    private func nights(in range: ClosedRange<LocalDate>) async throws -> ImportBatch {
         async let sleeps = client.sleep(from: range.lowerBound, to: range.upperBound)
         async let readiness = client.dailyReadiness(from: range.lowerBound, to: range.upperBound)
         async let spo2 = spo2(from: range.lowerBound, to: range.upperBound)
-        let interval = NightBackfill.interval(range, in: timeZone)
+        let interval = HistoryBackfill.interval(range, in: timeZone)
         let nights = OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness, spo2: await spo2)
             .filter { interval.contains($0.sleepEnd) }
-        var next = anchor
-        NightBackfill.markCovered(&next.tokens, from: range.lowerBound)
-        return ImportResult(batch: ImportBatch(nights: nights, replacing: [ReplaceScope(sources: [.ouraAPI], kind: .night, interval: interval)]),
-                            anchor: next)
+        return ImportBatch(nights: nights, replacing: [ReplaceScope(sources: [.ouraAPI], kind: .night, interval: interval)])
+    }
+
+    /// Fetched with a day of margin on both sides (Oura files workouts by its own day), kept by start.
+    private func trainings(in range: ClosedRange<LocalDate>, withHeartRate: Bool) async throws -> ImportBatch {
+        let interval = HistoryBackfill.interval(range, in: timeZone)
+        let workouts = OuraMapper.workouts(try await client.workouts(from: range.lowerBound.adding(days: -1), to: range.upperBound.adding(days: 1)))
+            .filter { $0.start >= interval.start && $0.start < interval.end }
+        let heartRates = withHeartRate ? try await workoutHeartRate(of: workouts, in: interval) : []
+        return ImportBatch(workouts: workouts, heartRates: heartRates,
+                           replacing: [ReplaceScope(sources: [.ouraAPI], kind: .workout, interval: interval)])
+    }
+
+    private func workoutHeartRate(of workouts: [Workout], in interval: DateInterval) async throws -> [HeartRateSample] {
+        var samples: [OuraHeartRate] = []
+        var spanStart = interval.start
+        let end = workouts.map(\.end).max().map { min($0, now()) } ?? interval.start
+        while spanStart < end {
+            let span = DateInterval(start: spanStart, end: min(end, spanStart.addingTimeInterval(TimeInterval(workoutHeartRateChunkDays) * 86_400)))
+            if workouts.contains(where: { $0.interval.intersects(span) }) {
+                samples += try await client.heartRate(from: span.start, to: span.end)
+            }
+            spanStart = span.end
+        }
+        return WorkoutHeartRate.condense(OuraMapper.heartRates(samples), inside: workouts)
     }
 
     /// SpO₂ is optional: without the scope (older connections) or on any error the nights simply lack it.

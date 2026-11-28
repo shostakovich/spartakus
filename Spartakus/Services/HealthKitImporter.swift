@@ -5,7 +5,7 @@ import StrainCore
 
 /// Workouts and heart rate use anchored queries (incremental, with deletions). Sleep, HRV, resting HR and
 /// active energy are derived per night/day, so they are re-read for a trailing window and replaced.
-final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
+final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
     let id = "healthkit"
 
     private let store: HKHealthStore
@@ -114,19 +114,47 @@ final class HealthKitImporter: NightBackfilling, @unchecked Sendable {
         return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: now))
     }
 
-    /// Older nights in half-year chunks (the sleep-window heart-rate query grows with every night).
-    func backfillChunk(since anchor: SyncAnchor?) async throws -> ImportResult? {
+    /// Older nights in half-year chunks (the sleep-window heart-rate query grows with every night); trainings in
+    /// years, with the heart rate inside them.
+    func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult? {
         guard let anchor, anchor.lastSync != nil else { return nil }
+        // Without access to routes every training would be stored as one without a track; nil retries later.
+        if backfill.kind == .trainings, await needsAuthorization() { return nil }
         let today = LocalDate(.now, in: timeZone)
-        guard let range = NightBackfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
-                                                  regularHistoryDays: initialHistoryDays, chunkDays: 180) else { return nil }
-        let interval = NightBackfill.interval(range, in: timeZone)
-        var next = anchor
-        NightBackfill.markCovered(&next.tokens, from: range.lowerBound)
+        let chunkDays = backfill.kind == .nights ? 180 : 365
+        guard let range = backfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
+                                             regularHistoryDays: initialHistoryDays, chunkDays: chunkDays) else { return nil }
+        let interval = HistoryBackfill.interval(range, in: timeZone)
         let healthKitSources = Set(DataSource.allCases.filter(\.isHealthKit))
-        return ImportResult(batch: ImportBatch(nights: try await nights(in: interval),
-                                               replacing: [ReplaceScope(sources: healthKitSources, kind: .night, interval: interval)]),
-                            anchor: next)
+        let batch = switch backfill.kind {
+        case .nights:
+            ImportBatch(nights: try await nights(in: interval),
+                        replacing: [ReplaceScope(sources: healthKitSources, kind: .night, interval: interval)])
+        case .trainings:
+            try await trainings(in: interval, withHeartRate: !backfill.rereadsRegularWindow(anchor.tokens), sources: healthKitSources)
+        }
+        var next = anchor
+        backfill.markCovered(&next.tokens, from: range.lowerBound)
+        return ImportResult(batch: batch, anchor: next)
+    }
+
+    private func trainings(in interval: DateInterval, withHeartRate: Bool, sources: Set<DataSource>) async throws -> ImportBatch {
+        let found = try await samples(.workout(HKQuery.predicateForSamples(withStart: interval.start, end: interval.end)))
+            .filter { interval.start <= $0.startDate && $0.startDate < interval.end }
+        var workouts: [Workout] = []
+        var heartRates: [SourceRef: HeartRateSample] = [:]
+        for record in found {
+            let workout = await map(record)
+            workouts.append(workout)
+            // One query per training keeps a year of second-by-second samples out of memory.
+            if withHeartRate {
+                let predicate = HKQuery.predicateForSamples(withStart: record.startDate, end: record.endDate, options: .strictStartDate)
+                let raw = try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: predicate))
+                for sample in WorkoutHeartRate.condense(raw.map(mapHeartRate), inside: [workout]) { heartRates[sample.ref] = sample }
+            }
+        }
+        return ImportBatch(workouts: workouts, heartRates: Array(heartRates.values),
+                           replacing: [ReplaceScope(sources: sources, kind: .workout, interval: interval)])
     }
 
     // MARK: Background delivery

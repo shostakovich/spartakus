@@ -88,10 +88,10 @@ final class AppModel {
 
     // MARK: Sync
 
-    /// Older nights and the rest of the iCloud upload, after the regular sync.
+    /// Older nights and trainings and the rest of the iCloud upload, after the regular sync.
     enum HistoryState: Equatable {
         case pending
-        case loadingNights(reachedBack: LocalDate?)
+        case loading(HistoryBackfill.Kind, reachedBack: LocalDate?)
         case uploading
         case complete
     }
@@ -208,20 +208,22 @@ final class AppModel {
         historyTask = nil
     }
 
-    /// Older nights chunk by chunk (each recomputed and visible in Trends right away), then the remaining
-    /// day packages in portions. Stops between steps when cancelled; the next run continues there.
+    /// Older nights, then older trainings chunk by chunk (each recomputed and visible right away), then the
+    /// remaining day packages in portions. Stops between steps when cancelled; the next run continues there.
     private func runHistoryWork() async -> Bool {
         guard isSource else { return true }
         let coordinator = SyncCoordinator(importers: importers(), store: store)
-        history = .loadingNights(reachedBack: nil)
+        history = .loading(.nights, reachedBack: nil)
         while !Task.isCancelled {
             let step = await coordinator.backfillStep()
             for (id, failure) in step.failures { syncFailures["\(id) (Historie)"] = failure }
             guard step.progressed else { break }
-            history = .loadingNights(reachedBack: step.reachedBack)
-            // The nights also move the resting HR baseline of the 30 days after the chunk.
+            history = .loading(step.kind ?? .nights, reachedBack: step.reachedBack)
+            // Nights also move the resting HR baseline of the 30 days after the chunk.
             var days = step.affectedDays
-            if let newest = step.affectedDays.max() { days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31))) }
+            if step.kind == .nights, let newest = step.affectedDays.max() {
+                days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31)))
+            }
             do { try await store.recomputeLoads(days: days, engine: engine) } catch { errorMessage = error.localizedDescription }
             markForUpload(step.affectedDays)
             await refreshTrends()
@@ -488,6 +490,8 @@ final class AppModel {
         do {
             try await healthKit?.requestAuthorization()
             healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
+            // The trainings history waits for access, so a history finished before must run again.
+            history = .pending
             await sync()
         } catch {
             errorMessage = error.localizedDescription
