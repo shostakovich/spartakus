@@ -101,6 +101,11 @@ codex exec -C <folder> --skip-git-repo-check -s workspace-write -i <folder>/refe
 ```
 
 - `< /dev/null` is needed: without it `codex exec` waits for more input on stdin and never starts.
+- The image tool exists only in some sessions. On 2026-11-28 sessions that Codex started with `gpt-6.2-sol` had
+  it; a few minutes later Codex offered the account only `gpt-6-luna` and `gpt-5.6-terra`, and neither had it.
+  The header of the run names the model; a run without the tool answers that it is unavailable and writes no file.
+- Attach `masters/igel-proud.png` next to the app icon as a second reference (`-i` twice), so that every pose is
+  drawn from the same cut-out figure.
 - Ask Codex to copy the generated file into the folder unchanged. It arrives at 1254 × 1254 px with the figure at
   about 99 % opacity and a faint haze in the empty area.
 - `tools/finish.swift` makes the figure fully opaque, clears the haze and scales to 1024 px (or to the size given
