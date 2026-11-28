@@ -51,7 +51,7 @@ struct SettingsView: View {
                     LabeledContent("iCloud", value: settings.deviceRole == .source ? "Datenquelle" : "Empfänger")
                 }
                 NavigationLink { SyncSettingsView() } label: {
-                    LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : (model.lastSync.map(Format.relative) ?? "–"))
+                    LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : !model.syncFailures.isEmpty ? "mit Problemen" : (model.lastSync.map(Format.relative) ?? "–"))
                 }
             }
         }
@@ -244,6 +244,23 @@ struct CloudSettingsView: View {
     }
 }
 
+/// One source that failed in the background: what happened, what to do, and the raw text one tap away.
+private struct SyncFailureRow: View {
+    let source: String
+    let problem: Problem
+
+    var body: some View {
+        let text = Narrative.problem(problem.kind)
+        VStack(alignment: .leading, spacing: 6) {
+            Label { Text(Narrative.sourceName(source)) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.harmText) }
+                .font(.subheadline.weight(.semibold))
+            Text("\(text.title) \(text.advice)").font(.subheadline).foregroundStyle(.secondary)
+            ProblemDetails(problem: problem)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 struct SyncSettingsView: View {
     @Environment(AppModel.self) private var model
 
@@ -261,7 +278,7 @@ struct SyncSettingsView: View {
                     LabeledContent("Historie", value: historyText)
                 }
                 ForEach(model.syncFailures.sorted { $0.key < $1.key }, id: \.key) { failure in
-                    LabeledContent(failure.key, value: failure.value).foregroundStyle(.red)
+                    SyncFailureRow(source: failure.key, problem: failure.value)
                 }
             } footer: {
                 if model.settings.deviceRole == .source {

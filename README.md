@@ -66,6 +66,9 @@ Two more arguments work together with `--demo`:
 
 - `--empty` starts the app as on its first day, with nothing to import.
 - `--calibrating` lets the beta-blocker phase start two days ago, so Heute shows a baseline that is still forming.
+- `--problem <kind>` raises a failed action of that kind after the start and lists it under Synchronisierung:
+  `offline`, `icloud-account`, `icloud`, `health-access`, `health`, `oura-setup`, `oura-reconnect`, `oura-denied`,
+  `oura`, `newer`, `unknown`. With `--in-settings` the message belongs to the settings (on the Mac their window).
 - `--igel <moment>` shows one moment of the Fitness-Igel on Heute, whatever the demo day says: `warmup`,
   `welcome`, `waiting`, `measure`, `bedtime`, `late`, `enough`, `leaves`, `proud`, `rest`, `half`, `night`, `ready`.
 

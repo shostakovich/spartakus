@@ -12,15 +12,10 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         content
             .fontDesign(.rounded)
             .tint(.brand)
-            .alert("Fehler", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(model.errorMessage ?? "")
-            }
+            .showsProblems(of: model, in: .main)
     }
 
     @ViewBuilder
@@ -99,7 +94,7 @@ struct MacRootView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 230)
             .safeAreaInset(edge: .bottom) {
                 HStack(spacing: 6) {
-                    Image(systemName: model.isSyncing ? "arrow.triangle.2.circlepath" : "icloud")
+                    Image(systemName: model.isSyncing ? "arrow.triangle.2.circlepath" : model.syncFailures.isEmpty ? "icloud" : "exclamationmark.icloud")
                     Text(syncText)
                 }
                 .font(.caption).foregroundStyle(.secondary)

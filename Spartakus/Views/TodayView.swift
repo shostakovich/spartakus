@@ -58,7 +58,9 @@ struct TodayView: View {
             if model.isSyncing {
                 ProgressView()
             } else {
-                Button("Synchronisieren", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
+                Button("Synchronisieren", systemImage: model.syncFailures.isEmpty ? "arrow.triangle.2.circlepath" : "exclamationmark.arrow.triangle.2.circlepath") {
+                    Task { await model.sync() }
+                }
             }
         }
     }

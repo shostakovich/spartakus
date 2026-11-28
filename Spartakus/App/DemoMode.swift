@@ -14,6 +14,21 @@ enum DemoMode {
     /// `--demo --igel leaves`: shows that moment of the Igel on Heute, whatever the demo day says.
     static let igelMoment: IgelMoment? = isActive ? argument(after: "--igel").flatMap(moment) : nil
 
+    /// `--demo --problem offline`: a failed action of that kind, and the same as a background failure of iCloud.
+    static let problem: Problem? = isActive ? argument(after: "--problem").flatMap(problem) : nil
+
+    /// With `--problem`: the message belongs to the settings (on the Mac their own window).
+    static let problemInSettings = ProcessInfo.processInfo.arguments.contains("--in-settings")
+
+    private static func problem(_ name: String) -> Problem? {
+        let kinds: [String: Problem.Kind] = [
+            "offline": .offline, "icloud-account": .iCloudAccount, "icloud": .iCloud, "health-access": .healthAccess,
+            "health": .health, "oura-setup": .ouraSetup, "oura-reconnect": .ouraReconnect, "oura-denied": .ouraDenied,
+            "oura": .oura, "newer": .newerVersion, "unknown": .unknown,
+        ]
+        return kinds[name].map { Problem(kind: $0, detail: "<CKError 0x600000c0a1f0: \"Demo\" (0/0); \"Invented for --problem \(name)\">") }
+    }
+
     private static func argument(after flag: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }

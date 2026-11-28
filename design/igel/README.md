@@ -48,7 +48,7 @@ colour for controls, his bands are terry cloth.
 ## The set
 
 Nine pictures. He is an accent: one picture per screen at most, never inside a card that shows data. Today he
-appears at the top of Heute only.
+appears at the top of Heute and in the sheet for a failed action.
 
 | File | Where | Pose | Shown at | He says, for example |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ appears at the top of Heute only.
 | `igel-rest` | A rest day; strain above the target | Lying on his back on the towel, paws behind the head, eyes closed, content | 96 pt | "Die Woche war hart genug. Heute locker." |
 | `igel-sleep` | From an hour before bedtime | Curled up asleep on his side, the headband slipped over his eyes like a sleep mask, the towel as a blanket | 96 pt | "Stirnband ab. Gleich ist Winterschlaf." |
 | `igel-leaves` | A red day | Peeking out from under a small heap of autumn leaves, only head and paws showing | 96 pt | "Heute wie im November: Laub drüber und Ruhe." |
-| `igel-oops` | Not in the app yet (errors) | Sitting, the headband askew over one eye, both paws raised in a shrug | – | "Das hat nicht geklappt. Gleich noch mal." |
+| `igel-oops` | The sheet for a failed action | Sitting, the headband askew over one eye, both paws raised in a shrug | 96 pt | "Hoppla. Das ging daneben." |
 
 Which moment applies is decided in `IgelMoment` (`StrainCore`); the lines are in `Narrative.igelLine`.
 

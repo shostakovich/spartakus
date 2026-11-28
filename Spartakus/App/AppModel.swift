@@ -24,7 +24,9 @@ final class AppModel {
     private(set) var weeklyGoal: WeeklyLoadGoal?
     private(set) var isSyncing = false
     private(set) var lastSync: Date?
-    private(set) var syncFailures: [String: String] = [:]
+    /// What went wrong in the background, by source (an importer's id, `push`, `icloud`, `local`). Shown under
+    /// Synchronisierung; never raised as a message.
+    private(set) var syncFailures: [String: Problem] = [:]
     private(set) var isOuraConnected = false
     private(set) var ouraTokenExpiry: Date?
     private(set) var lastUpload: (date: Date, days: Int)?
@@ -39,7 +41,10 @@ final class AppModel {
     private(set) var journalInsights: JournalInsights?
     /// The metrics settings the cached loads were computed with.
     private(set) var appliedMetrics: MetricsSettings
-    var errorMessage: String?
+    /// Where a message about a failed action is shown; on the Mac the settings are a window of their own.
+    enum ProblemScope { case main, settings }
+    /// Something the user just asked for failed. Background failures go to `syncFailures`.
+    var problem: (problem: Problem, scope: ProblemScope)?
 
     var isHealthKitAvailable: Bool { healthKit != nil }
     var engine: MetricsEngine { MetricsEngine(settings: settings.metrics) }
@@ -65,6 +70,10 @@ final class AppModel {
         if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
         await refreshJournal()
         await sync()
+        if let invented = DemoMode.problem {
+            problem = (invented, DemoMode.problemInSettings ? .settings : .main)
+            syncFailures["icloud"] = invented
+        }
     }
 
     private var preparation: Task<Void, Never>?
@@ -90,7 +99,7 @@ final class AppModel {
             await healthKit.observeChanges { [weak self] in await self?.backgroundSync(reason: "health") }
         }
         if settings.deviceRole == .receiver, let cloudStore {
-            do { try await cloudStore.subscribeToChanges() } catch { syncFailures["push"] = String(describing: error) }
+            do { try await cloudStore.subscribeToChanges() } catch { syncFailures["push"] = Problem(error) }
         }
     }
 
@@ -173,6 +182,10 @@ final class AppModel {
         return await runHistoryWork()
     }
 
+    private func note(_ error: any Error) {
+        syncFailures["local"] = Problem(error)
+    }
+
     /// Regular import, recompute, refresh; only then the upload of the recently changed days.
     private func syncRecent(full: Bool) async {
         let importers = importers()
@@ -188,7 +201,7 @@ final class AppModel {
             }
             try await store.recomputeLoads(days: days, engine: engine)
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
         await refreshOuraStatus()
         await refresh()
@@ -225,13 +238,13 @@ final class AppModel {
         history = .loadingNights(reachedBack: nil)
         while !Task.isCancelled {
             let step = await coordinator.backfillStep()
-            for (id, failure) in step.failures { syncFailures["\(id) (Historie)"] = failure }
+            for (id, failure) in step.failures { syncFailures["\(id).history"] = failure }
             guard step.progressed else { break }
             history = .loadingNights(reachedBack: step.reachedBack)
             // The nights also move the resting HR baseline of the 30 days after the chunk.
             var days = step.affectedDays
             if let newest = step.affectedDays.max() { days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31))) }
-            do { try await store.recomputeLoads(days: days, engine: engine) } catch { errorMessage = error.localizedDescription }
+            do { try await store.recomputeLoads(days: days, engine: engine) } catch { note(error) }
             markForUpload(step.affectedDays)
             await refreshTrends()
         }
@@ -255,7 +268,7 @@ final class AppModel {
             try await store.recomputeLoads(days: Set(LocalDate.range(first, through: today)), engine: engine)
             await refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
     }
 
@@ -279,7 +292,7 @@ final class AppModel {
                 ($0, trendCalculator.dayValue($0, vitals: vitals, on: selectedDay))
             })
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
     }
 
@@ -294,7 +307,7 @@ final class AppModel {
                 TrendCalculator(schedule: engine.schedule).summary(nights: engine.resolvedNights(raw), vitals: vitals, today: today)
             }.value
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
         await refreshJournal()
     }
@@ -311,7 +324,7 @@ final class AppModel {
             let input = try await store.journalInput(engine: engine)
             journalInsights = await Task.detached(priority: .utility) { engine.journalInsights(input) }.value
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
     }
 
@@ -334,7 +347,7 @@ final class AppModel {
             journal = try await store.merge(journal: change)
             cloudSettings?.push(journal: journal)
         } catch {
-            errorMessage = error.localizedDescription
+            problem = (Problem(error), .main)
         }
         await refreshJournal()
     }
@@ -408,7 +421,7 @@ final class AppModel {
             try await store.recomputeLoads(days: [day], engine: engine)
             await refresh()
         } catch {
-            errorMessage = error.localizedDescription
+            problem = (Problem(error), .main)
         }
     }
 
@@ -436,7 +449,7 @@ final class AppModel {
             syncFailures["icloud"] = nil
             return outcome.isComplete
         } catch {
-            syncFailures["icloud"] = String(describing: error)
+            syncFailures["icloud"] = Problem(error)
             return nil
         }
     }
@@ -462,7 +475,7 @@ final class AppModel {
             if try await store.mergeOverrides(cloudSettings.remoteOverrides) { changed = true }
             cloudSettings.push(overrides: try await store.loggedOverrides())
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
         var journalChanged = false
         do {
@@ -471,7 +484,7 @@ final class AppModel {
             journal = merged
             cloudSettings.push(journal: merged)
         } catch {
-            errorMessage = error.localizedDescription
+            note(error)
         }
         if changed {
             await recomputeAll()
@@ -497,7 +510,7 @@ final class AppModel {
             healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
             await sync()
         } catch {
-            errorMessage = error.localizedDescription
+            problem = (Problem(error), .settings)
         }
     }
 
@@ -509,7 +522,7 @@ final class AppModel {
             await refreshOuraStatus()
             await sync()
         } catch {
-            errorMessage = String(describing: error)
+            problem = (Problem(error), .settings)
         }
     }
 
@@ -521,7 +534,7 @@ final class AppModel {
                 await recomputeAll()
             }
         } catch {
-            errorMessage = error.localizedDescription
+            problem = (Problem(error), .settings)
         }
         await refreshOuraStatus()
     }

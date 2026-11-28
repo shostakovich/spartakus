@@ -42,6 +42,7 @@ struct SpartakusApp: App {
             NavigationStack { SettingsView() }
                 .fontDesign(.rounded)
                 .tint(.brand)
+                .showsProblems(of: model, in: .settings)
                 .environment(model)
                 .modelContainer(container)
                 .frame(minWidth: 520, minHeight: 560)

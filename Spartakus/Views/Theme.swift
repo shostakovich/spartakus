@@ -264,10 +264,19 @@ struct BandStripes: View {
 /// The Igel and his one line, at the top of Heute, for today only.
 struct IgelGreeting: View {
     let moment: IgelMoment
+
+    var body: some View {
+        IgelSays(picture: IgelPicture(moment), line: Narrative.igelLine(moment))
+    }
+}
+
+/// The Igel with one line in a speech bubble.
+struct IgelSays: View {
+    let picture: IgelPicture
+    let line: String
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let picture = IgelPicture(moment), line = Narrative.igelLine(moment)
         // At accessibility sizes a pose would squeeze the line into a narrow column: the bubble goes under him.
         let stacked = typeSize.isAccessibilitySize && picture != .bust
         let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
@@ -292,7 +301,7 @@ struct IgelGreeting: View {
 
 /// His pictures. The bust is the everyday one; in a moment a pose takes its place.
 enum IgelPicture {
-    case bust, welcome, warmup, measure, proud, rest, sleep, leaves
+    case bust, welcome, warmup, measure, proud, rest, sleep, leaves, oops
 
     init(_ moment: IgelMoment) {
         self = switch moment {
@@ -317,6 +326,7 @@ enum IgelPicture {
         case .rest: "IgelRest"
         case .sleep: "IgelSleep"
         case .leaves: "IgelLeaves"
+        case .oops: "IgelOops"
         }
     }
 

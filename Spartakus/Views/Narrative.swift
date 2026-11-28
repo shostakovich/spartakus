@@ -82,6 +82,39 @@ enum Narrative {
         }
     }
 
+    // MARK: Problems
+
+    /// What happened and what to do about it, in plain words. The raw text stays in the details.
+    static func problem(_ kind: Problem.Kind) -> (title: String, advice: String) {
+        switch kind {
+        case .offline: ("Keine Verbindung zum Internet.", "Sobald du wieder online bist, hole ich alles nach.")
+        case .iCloudAccount: ("Auf diesem Gerät ist kein iCloud-Account angemeldet.", "Melde dich in den Systemeinstellungen bei iCloud an.")
+        case .iCloud: ("iCloud hat nicht geantwortet.", "Ich versuche es beim nächsten Sync wieder.")
+        case .healthAccess: ("Spartakus darf Apple Health nicht lesen.", "Erlaube den Zugriff in den Einstellungen unter Health → Datenzugriff & Geräte.")
+        case .health: ("Apple Health ist gerade nicht erreichbar.", "Entsperre das iPhone und versuche es noch einmal.")
+        case .ouraSetup: ("Für Oura fehlt die Client-ID.", "Trage sie unter Einstellungen → Oura ein.")
+        case .ouraReconnect: ("Die Verbindung zu Oura ist abgelaufen.", "Verbinde Oura in den Einstellungen neu.")
+        case .ouraDenied: ("Oura hat den Zugriff nicht freigegeben.", "Verbinde noch einmal und erlaube den Zugriff.")
+        case .oura: ("Die Anmeldung bei Oura hat nicht geklappt.", "Versuche es noch einmal.")
+        case .newerVersion: ("Diese Daten stammen von einer neueren Version von Spartakus.", "Aktualisiere die App auf diesem Gerät.")
+        case .unknown: ("Da ist etwas schiefgegangen.", "Versuche es noch einmal.")
+        }
+    }
+
+    /// The name of a source of background failures (an importer's id, `push`, `icloud`, `local`).
+    static func sourceName(_ id: String) -> String {
+        if id.hasSuffix(".history") { return "\(sourceName(String(id.dropLast(8)))) · ältere Daten" }
+        return switch id {
+        case "healthkit": "Apple Health"
+        case "oura": "Oura"
+        case "garmin": "Garmin"
+        case "icloud": "iCloud"
+        case "push": "iCloud-Mitteilungen"
+        case "local": "Berechnung"
+        default: id
+        }
+    }
+
     static func contributorName(_ contributor: RecoveryContributor) -> String {
         switch contributor {
         case .hrvBalance: "HRV-Status"

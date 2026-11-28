@@ -208,8 +208,11 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
   the first sync runs, the welcome afterwards. Then he says it all and the factual sentence is left out. He is
   back in the welcome after seven days without a night.
 - At accessibility text sizes the bubble goes under a pose instead of beside it.
-- Brief and system states stay the system's: progress indicators, "not found" views and alerts carry no Igel.
-- Not built yet: his moment for errors. It comes with readable error messages.
+- Brief and system states stay the system's: progress indicators and "not found" views carry no Igel.
+- **`ProblemSheet`**: when something the user just asked for fails, he shrugs in a sheet ("Hoppla. Das ging
+  daneben."), one sentence says what happened and one what to do (`Narrative.problem`); the raw error text is
+  under Details. Failures in the background never raise a sheet: they are listed under Einstellungen →
+  Synchronisierung in the same words, and the sync button on Heute carries an exclamation mark.
 - The pictures, and the brief and tools for making them, are in `design/igel/README.md`.
 
 ### Cards / Containers
@@ -242,7 +245,7 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 - Lead with what a value means; the derivation is one tap away.
 - Check new work with `--demo` in both appearances, on a phone and on a wide screen.
 - Give the Igel one place per screen. Today that is the top of Heute, where his pose changes only with the state
-  of the day; his moment for errors and his place in the Mac sidebar are planned (`PRODUCT.md`).
+  of the day. In a sheet he appears only for a failed action. His place in the Mac sidebar is planned.
 
 ### Don't:
 
