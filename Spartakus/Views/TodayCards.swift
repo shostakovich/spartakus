@@ -21,7 +21,8 @@ struct TodayRings: View {
         HStack(alignment: .top, spacing: 8) {
             NavigationLink(value: RecoveryRoute(day: dashboard.day)) { recovery }
                 .buttonStyle(.plain)
-            strain
+            NavigationLink(value: StrainRoute(day: dashboard.day)) { strain }
+                .buttonStyle(.plain)
             NavigationLink(value: SleepRoute(day: dashboard.day)) { sleep }
                 .buttonStyle(.plain)
         }
@@ -229,7 +230,7 @@ struct JournalPromptRow: View {
 struct BedtimeCard: View {
     let plan: BedtimePlan
     var isToday = true
-    /// On Schlaf the need goes to the header and the wake time gets "gelernt".
+    /// On Heute only the time and the alarm; on Schlaf also what the need is made of.
     var detailed = false
 
     var body: some View {
@@ -237,33 +238,38 @@ struct BedtimeCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(isToday ? "Heute Abend ins Bett" : "Am Abend ins Bett").font(.headline)
                 Spacer()
-                if detailed {
-                    Text("Bedarf \(Format.hm(plan.need.remainingHours)) h").font(.subheadline).foregroundStyle(Color.sleepSoft)
-                } else {
-                    Image(systemName: "moon.stars").foregroundStyle(Color.sleepText)
-                }
+                Image(systemName: "moon.stars").foregroundStyle(Color.sleepText)
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.clock(plan.bedtime))
                     .heroNumber(28)
-                Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
+                Text("Wecker ~\(Format.clock(plan.wake))\(detailed ? " · gelernt" : "")")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }
-            NeedBar(need: plan.need, height: 10)
-            NeedLegend(need: plan.need)
-            if plan.need.napHours > 0 {
-                Text("\(Format.hoursOrMinutes(plan.need.napHours)) Nickerchen heute schon abgezogen.")
-                    .font(.footnote).foregroundStyle(Color.sleepSoft)
-            }
-            if plan.isLimited {
-                Text("Der volle Bedarf hieße \(Format.clock(plan.idealBedtime)). Lieber nah an deiner üblichen Zeit bleiben und die Schuld über mehrere Nächte abbauen.")
-                    .font(.footnote).foregroundStyle(Color.sleepSoft)
+            if detailed {
+                NeedBar(need: plan.need, height: 10)
+                NeedLegend(need: plan.need)
+                Text(needSentence).font(.footnote).foregroundStyle(Color.sleepSoft)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(NightBackground())
         .accessibilityElement(children: .combine)
+    }
+
+    /// One number for tonight's need, and what the suggested bedtime leaves of it.
+    private var needSentence: String {
+        // A no-break space keeps every number with its unit.
+        var parts = ["Bedarf \(isToday ? "heute Nacht" : "in der Nacht") \(Format.hm(plan.need.remainingHours))\u{00A0}h."]
+        if plan.need.napHours > 0 {
+            parts.append("\(Format.hoursOrMinutes(plan.need.napHours)) Nickerchen sind schon abgezogen.")
+        }
+        if plan.isLimited {
+            parts.append("Um \(Format.clock(plan.bedtime)) schläfst du \(Format.hm(plan.plannedSleepHours))\u{00A0}h davon; der volle Bedarf hieße \(Format.clock(plan.idealBedtime)). Lieber nah an deiner üblichen Zeit bleiben und die Schuld über mehrere Nächte abbauen.")
+        }
+        return parts.joined(separator: " ")
     }
 }
 
@@ -311,7 +317,6 @@ struct StrainTargetCard: View {
     let dashboard: Dashboard
     let target: StrainTarget
     let strain: Double
-    var compact = false
     /// The row of the scale grows with the text size.
     @ScaledMetric(relativeTo: .caption) private var scaleHeight: CGFloat = 14
 
@@ -321,12 +326,22 @@ struct StrainTargetCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Ziel-Strain").font(.headline)
                 Spacer()
-                Text(compact ? "\(rangeText(range)) · Vorschlag \(target.suggestion.text)" : rangeText(range))
+                Text(rangeText(range))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
-            status(strain: strain, range: range)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(Format.strain(strain)).heroNumber(34)
+                    status(strain: strain, range: range).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Format.strain(strain)).heroNumber(34)
+                    status(strain: strain, range: range)
+                }
+            }
             bar(strain: strain, range: range)
-            if !compact {
+            // Once the target is reached the status above already says so.
+            if target.suggestion != .targetReached {
                 HStack(spacing: 8) {
                     Image(systemName: "figure.run").foregroundStyle(Color.strainText)
                     Text(suggestion)
@@ -342,8 +357,13 @@ struct StrainTargetCard: View {
         }
     }
 
+    /// "14–18" as in the ring; a decimal only where the bound has one.
     private func rangeText(_ range: ClosedRange<Double>) -> String {
-        "\(Format.strain(range.lowerBound))–\(Format.strain(range.upperBound))"
+        "\(bound(range.lowerBound))–\(bound(range.upperBound))"
+    }
+
+    private func bound(_ value: Double) -> String {
+        value.rounded() == value ? "\(Int(value))" : Format.strain(value)
     }
 
     private var suggestion: String {
@@ -364,7 +384,7 @@ struct StrainTargetCard: View {
                 Text("Über dem Zielbereich")
             }
         }
-        .font(.title2.bold())
+        .font(.title3.weight(.semibold))
     }
 
     private func bar(strain: Double, range: ClosedRange<Double>) -> some View {
@@ -393,8 +413,8 @@ struct StrainTargetCard: View {
             .frame(height: 34)
             GeometryReader { proxy in
                 let w = proxy.size.width
-                // The scale only: the value itself is in the ring and in the sentence above. An end of the scale
-                // gives way when a bound of the target would sit on it.
+                // The scale only: the value itself is the number above. An end of the scale gives way when a bound
+                // of the target would sit on it.
                 let lower = range.lowerBound / maximum, upper = range.upperBound / maximum
                 let room = 2.2 * scaleHeight / max(w, 1)
                 ZStack(alignment: .topLeading) {
@@ -503,7 +523,11 @@ struct RecoveryContributorsCard: View {
             }
             if let limit = score.limit { limitLine(limit) }
             if compact {
-                ForEach(score.byDeduction.prefix(3), id: \.contributor) { ContributorRow(score: $0) }
+                let costs = score.byDeduction.filter { $0.deduction >= 1 }.prefix(3)
+                if costs.isEmpty, score.limit == nil {
+                    Text("Alles nah an deiner Grundlinie.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                ForEach(costs, id: \.contributor) { ContributorRow(score: $0) }
             } else {
                 ForEach(RecoveryContributor.Group.allCases, id: \.self) { group in
                     let members = score.contributors.filter { $0.contributor.group == group }
@@ -631,6 +655,8 @@ struct NightVitalsCard: View {
 
 struct WorkoutRow: View {
     let summary: WorkoutSummary
+    /// The sport's colour, as in the Training tab.
+    let colour: Color
 
     var body: some View {
         let training = summary.training
@@ -638,9 +664,9 @@ struct WorkoutRow: View {
         HStack(spacing: 12) {
             Image(systemName: training.category.symbol)
                 .font(.title3)
-                .foregroundStyle(Color.strainText)
+                .foregroundStyle(colour)
                 .frame(width: 40, height: 40)
-                .background(Color.strain.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(colour.opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(training.sport.value.label).font(.headline)
                 Text("\(Format.clock(training.start)) · \(Format.duration(training.duration))\(sources > 1 ? " · aus \(sources) Quellen" : "")")

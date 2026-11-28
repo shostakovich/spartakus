@@ -112,23 +112,15 @@ struct TodayView: View {
     }
 
     /// What the Igel or the calibration card already says is not said again: before the first night nothing is
-    /// left, on a calibrating day only the bedtime.
+    /// left, on a calibrating day nothing. The bedtime has its own card right below.
     @ViewBuilder
     private func headline(_ dashboard: Dashboard, moment: IgelMoment?) -> some View {
-        let bedtime = moment == nil ? nil : dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) }
         let isCalibrating = if case .calibrating = dashboard.recovery { moment != nil } else { false }
-        let recovery = isCalibrating ? "" : Narrative.headline(dashboard.recovery) + " "
-        if moment != .welcome, moment != .warmUp, !(isCalibrating && bedtime == nil) {
-            Group {
-                if let bedtime {
-                    Text(recovery + "Heute um ") + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary) + Text(" ins Bett.")
-                } else {
-                    Text(Narrative.headline(dashboard.recovery))
-                }
-            }
-            .font(.body)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        if moment != .welcome, moment != .warmUp, !isCalibrating {
+            Text(Narrative.headline(dashboard.recovery))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -147,11 +139,8 @@ struct TodayView: View {
                 NavigationLink(value: SleepRoute(day: dashboard.day)) { BedtimeCard(plan: plan, isToday: dashboard.day == model.today) }
                     .buttonStyle(.plain)
             }
-            if let target = dashboard.target, let strain = dashboard.strain {
-                StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain)
-            }
-            // The day's trainings belong to its Strain: after training they are the news.
-            workouts(dashboard)
+            // The target lives behind the Strain ring. The day's trainings belong to its Strain: after training they are the news.
+            WorkoutRows(dashboard: dashboard)
             if let score = dashboard.recovery.score {
                 RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
                 NightVitalsCard(vitals: score.vitals, night: dashboard.night?.recovery, compact: true)
@@ -160,7 +149,7 @@ struct TodayView: View {
         }
     }
 
-    /// Mac and wide iPad: rings, journal, target and workouts left; sleep and recovery right.
+    /// Mac and wide iPad: rings, journal, workouts and daylight left; bedtime, sleep and recovery right.
     private func wide(_ dashboard: Dashboard) -> some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 12) {
@@ -171,16 +160,13 @@ struct TodayView: View {
                     SleepLine(dashboard: dashboard)
                 }
                 JournalPromptRow(compact: true) { journalOpen = true }
-                if let target = dashboard.target, let strain = dashboard.strain {
-                    StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain, compact: true)
-                }
-                workouts(dashboard)
+                WorkoutRows(dashboard: dashboard)
                 daylight
                 strongestLink
             }
             .frame(maxWidth: .infinity)
             VStack(spacing: 12) {
-                if let plan = dashboard.sleep?.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today, detailed: true) }
+                if let plan = dashboard.sleep?.bedtime { BedtimeCard(plan: plan, isToday: dashboard.day == model.today) }
                 if let sleep = dashboard.sleep { SleepSummaryCard(dashboard: dashboard, sleep: sleep) }
                 if let score = dashboard.recovery.score {
                     RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
@@ -310,11 +296,18 @@ struct TodayView: View {
         return "Noch \(nights), dann gibt es wieder einen Recovery-Wert, verglichen nur mit Nächten \(scope)."
     }
 
-    private func workouts(_ dashboard: Dashboard) -> some View {
+}
+
+/// The day's trainings, each a link to its detail.
+struct WorkoutRows: View {
+    let dashboard: Dashboard
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
         VStack(spacing: 8) {
             ForEach(dashboard.workouts) { summary in
                 NavigationLink(value: WorkoutRoute(clusterID: summary.id, day: dashboard.day)) {
-                    WorkoutRow(summary: summary)
+                    WorkoutRow(summary: summary, colour: .sport(summary.training.sport.value, in: model.sportPalette))
                 }
                 .buttonStyle(.plain)
             }
