@@ -34,6 +34,7 @@ struct SleepDetailView: View {
             RadialGradient(colors: [Color(light: 0xE6DEFF, dark: 0x1E1638), .clear], center: .top, startRadius: 0, endRadius: 460)
                 .frame(height: 420).ignoresSafeArea().allowsHitTesting(false)
         }
+        .onPage()
         .navigationTitle("Schlaf")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -50,8 +51,7 @@ struct SleepDetailView: View {
 
     private func header(_ dashboard: Dashboard, _ sleep: SleepSummary) -> some View {
         VStack(spacing: 6) {
-            Text("Nacht auf \(Format.mediumDate(dashboard.day))".uppercased())
-                .font(.footnote.weight(.semibold)).tracking(0.5).foregroundStyle(.secondary)
+            Text("Nacht auf \(Format.mediumDate(dashboard.day))").font(.subheadline).foregroundStyle(.secondary)
             MetricRing(progress: (sleep.performance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.16),
                        size: 196, lineWidth: 18) {
                 VStack(spacing: 2) {
@@ -93,7 +93,7 @@ struct SleepDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.tile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -275,7 +275,7 @@ struct SleepDetailView: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         }
         .buttonStyle(.plain)
     }

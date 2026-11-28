@@ -31,6 +31,7 @@ struct JournalSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+            .onPage()
             .searchable(text: $search, prompt: "Tag suchen oder anlegen")
             .onSubmit(of: .search) { createFromSearch() }
             #if os(iOS)
@@ -130,7 +131,7 @@ struct JournalSheet: View {
                 .sensoryFeedback(.selection, trigger: on)
             }
         }
-        .background(Color.raised, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 
     private var tagSection: some View {
@@ -167,7 +168,7 @@ struct JournalSheet: View {
     }
 
     private func chips(_ tags: [JournalTag], newTag: Bool = false) -> some View {
-        FlowLayout(spacing: 8) {
+        FlowLayout(spacing: 8, lineSpacing: 0) {
             ForEach(tags) { tag in
                 TagChip(title: tag.name, isOn: selected.contains(tag.id)) {
                     if selected.contains(tag.id) { selected.remove(tag.id) } else { selected.insert(tag.id) }
@@ -179,7 +180,8 @@ struct JournalSheet: View {
                         .font(.subheadline)
                         .padding(.horizontal, 14).frame(minHeight: 36)
                         .overlay(Capsule().strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(.secondary))
-                        .contentShape(Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

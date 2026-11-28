@@ -30,6 +30,7 @@ struct RecoveryDetailView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .onPage()
         .navigationTitle("Recovery")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -38,16 +39,7 @@ struct RecoveryDetailView: View {
 
     private func header(_ dashboard: Dashboard) -> some View {
         HStack(alignment: .center, spacing: 16) {
-            switch dashboard.recovery {
-            case let .score(score):
-                RingView(progress: score.value / 100, color: .recovery(score.zone), value: "\(Int(score.value.rounded()))%", title: "Recovery")
-                    .frame(width: 110)
-            case let .calibrating(nights, required):
-                RingView(progress: Double(nights) / Double(required), color: .gray, value: "\(nights)/\(required)", title: "Recovery", caption: "Kalibrierung")
-                    .frame(width: 110)
-            case .noData:
-                RingView(progress: 0, color: .gray, value: "–", title: "Recovery", caption: "Keine Nacht").frame(width: 110)
-            }
+            RecoveryRing(recovery: dashboard.recovery).accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 6) {
                 Text(headline(dashboard.recovery)).font(.title3.bold())
                 if let score = dashboard.recovery.score { Text(summary(score)).font(.subheadline).foregroundStyle(.secondary) }
@@ -105,8 +97,8 @@ struct RecoveryDetailView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("HRV-Status").font(.headline)
                 Spacer()
-                Text(Narrative.hrvStatusName(latest.state)).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(latest.state == .balanced ? Color.green : Color.harmText)
+                LegendDot(color: latest.state == .balanced ? .green : .harm, text: Narrative.hrvStatusName(latest.state))
+                    .font(.subheadline.weight(.semibold))
             }
             Chart {
                 ForEach(history, id: \.day) { status in
@@ -126,7 +118,7 @@ struct RecoveryDetailView: View {
     }
 
     private func history(_ dashboard: Dashboard) -> some View {
-        Card {
+        Panel(spacing: 8) {
             Text("Letzte 7 Nächte").font(.headline)
             Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
@@ -173,7 +165,11 @@ struct RecoveryDetailView: View {
     @ViewBuilder
     private func recoveryCell(_ recovery: RecoveryResult) -> some View {
         switch recovery {
-        case let .score(score): Text("\(Int(score.value.rounded()))").foregroundStyle(Color.recovery(score.zone)).bold()
+        case let .score(score):
+            HStack(spacing: 5) {
+                Circle().fill(Color.recovery(score.zone)).frame(width: 8, height: 8)
+                Text("\(Int(score.value.rounded()))").bold()
+            }
         case .calibrating: Text("…").foregroundStyle(.secondary)
         case .noData: Text("–").foregroundStyle(.secondary)
         }

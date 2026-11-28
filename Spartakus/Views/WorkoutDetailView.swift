@@ -29,6 +29,7 @@ struct WorkoutDetailView: View {
                 ProgressView().padding(.top, 60)
             }
         }
+        .onPage()
         .navigationTitle(detail?.summary.cluster.primary.category.label ?? "Workout")
         .task { await load() }
         .sheet(isPresented: $showMerge) {
@@ -47,7 +48,7 @@ struct WorkoutDetailView: View {
         let workout = detail.summary.cluster.primary
         let strain = detail.summary.strain
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
-            MetricTile(title: "Strain", value: Format.strain(strain.strain), detail: "TRIMP \(Int(strain.trimp.rounded()))", color: .strain)
+            MetricTile(title: "Strain", value: Format.strain(strain.strain), detail: "TRIMP \(Int(strain.trimp.rounded()))", dot: .strain)
             MetricTile(title: "Dauer", value: Format.duration(detail.summary.cluster.duration), detail: "\(Format.time(detail.summary.cluster.start))–\(Format.time(detail.summary.cluster.end))")
             MetricTile(title: "Ø Herzfrequenz", value: strain.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
                        detail: strain.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
@@ -59,7 +60,7 @@ struct WorkoutDetailView: View {
     }
 
     private func heartRateChart(_ detail: WorkoutDetail) -> some View {
-        Card {
+        Panel(spacing: 8) {
             Text("Herzfrequenz").font(.headline)
             if detail.heartRate.isEmpty {
                 Text("Keine Herzfrequenzdaten im Workout-Zeitraum.").foregroundStyle(.secondary)
@@ -84,7 +85,7 @@ struct WorkoutDetailView: View {
         let seconds = detail.summary.strain.secondsInZone
         let total = max(1, seconds.values.reduce(0, +))
         let colors: [Color] = [.gray, .blue, .green, .yellow, .orange, .red]
-        return Card {
+        return Panel(spacing: 8) {
             Text("Herzfrequenzzonen").font(.headline)
             ForEach((1...5).reversed(), id: \.self) { zone in
                 let range = detail.zones.range(of: zone)
@@ -103,7 +104,7 @@ struct WorkoutDetailView: View {
 
     private func sources(_ detail: WorkoutDetail) -> some View {
         let cluster = detail.summary.cluster
-        return Card {
+        return Panel(spacing: 8) {
             Text(cluster.members.count > 1 ? "Aus \(cluster.members.count) Quellen zusammengeführt" : "Quelle").font(.headline)
             ForEach(cluster.members) { member in
                 HStack {

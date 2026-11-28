@@ -12,6 +12,7 @@ struct TagDetailView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
         }
+        .onPage()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -77,7 +78,7 @@ struct TagDetailContent: View {
                     }
                 }
                 .padding(16)
-                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             } else {
                 VStack(spacing: 8) {
                     TagIcon(tag: tag, color: color, size: 64)
@@ -223,7 +224,7 @@ struct TagDetailContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.tile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -246,7 +247,7 @@ struct TagDetailContent: View {
                 .buttonBorderShape(.capsule)
         }
         .padding(16)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 
     @ViewBuilder

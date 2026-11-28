@@ -35,7 +35,8 @@ struct TrendsView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Trends")
+        .onPage()
+        .navigationTitle(showsJournalLink ? "Trends" : "Ruhepuls & Phasen")
         .task { if model.trends == nil { await model.refreshTrends() } }
     }
 
@@ -54,7 +55,7 @@ struct TrendsView: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(12)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -79,7 +80,7 @@ struct TrendsView: View {
         }
         let values = months.map(\.median)
         let domain = (values.min() ?? 40) - 4 ... (values.max() ?? 80) + 4
-        return Card {
+        return Panel(spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Ruhepuls").font(.headline)
@@ -89,7 +90,7 @@ struct TrendsView: View {
                 if let last = months.last {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(Format.number(last.median, digits: last.median.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 1))
-                            .font(.title2.bold().monospacedDigit())
+                            .font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
                         Text(caption(last, all: trends.restingHeartRateByMonth)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -159,7 +160,7 @@ struct TrendsView: View {
             MetricTile(title: estimateVO2 ? "VO₂max (Schätzung)" : "VO₂max",
                        value: trends.latestVO2Max.map { Format.number($0.value, digits: 1) } ?? "–",
                        detail: estimateVO2 ? "Unter Betablocker kein Fitnessmaß" : "Fitness-Schätzung der Uhr",
-                       color: estimateVO2 ? .secondary : .primary)
+                       isMuted: estimateVO2)
         }
     }
 
@@ -171,22 +172,13 @@ struct TrendsView: View {
         let pad = max(1, ((values.max() ?? 0) - (values.min() ?? 0)) * 0.25)
         let scale = ((values.min() ?? 0) - pad)...((values.max() ?? 1) + pad)
         let reference = groups.first(where: \.isReference)?.medians[metric]
-        return Card {
+        return Panel(spacing: 8) {
             Text(schedule.isEmpty ? "Jahre im Vergleich" : "Phasen im Vergleich").font(.headline)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(TrendMetric.allCases, id: \.self) { item in
-                        Button(item.chip) { metric = item }
-                            .font(.footnote.weight(.semibold))
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .background(item == metric ? Color.primary : Color.secondary.opacity(0.15), in: Capsule())
-                            .foregroundStyle(item == metric ? Color(white: 1) : Color.primary)
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(item == metric ? .isSelected : [])
-                    }
-                }
+            Picker("Messgröße", selection: $metric) {
+                ForEach(TrendMetric.allCases, id: \.self) { Text($0.chip).tag($0) }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
             Text("Median · \(metric.unit)").font(.caption).foregroundStyle(.secondary)
             if groups.isEmpty {
                 Text("Noch keine Werte.").foregroundStyle(.secondary)
@@ -261,7 +253,7 @@ private struct ComparisonRow: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(value).font(.headline.monospacedDigit())
+                    Text(value).font(.headline).fontDesign(.rounded).monospacedDigit()
                     if !delta.isEmpty { Text(delta).font(.caption).foregroundStyle(.secondary) }
                 }
             }
@@ -274,7 +266,7 @@ private struct ComparisonRow: View {
                             .offset(x: referencePosition * proxy.size.width - 1)
                     }
                     Circle()
-                        .fill(hollow ? Color.white : color)
+                        .fill(hollow ? Color.cardFill : color)
                         .overlay(Circle().strokeBorder(color, lineWidth: hollow ? 3 : 0))
                         .frame(width: 14, height: 14)
                         .offset(x: position * proxy.size.width - 7)

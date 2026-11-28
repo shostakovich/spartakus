@@ -41,7 +41,8 @@ struct TodayView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
-        .navigationTitle("Heute")
+        .onPage()
+        .navigationTitle(title)
         .refreshable { await model.sync() }
         .toolbar { toolbar }
         .sheet(item: $phaseDraft) { draft in
@@ -65,6 +66,15 @@ struct TodayView: View {
             } else {
                 Button("Synchronisieren", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
             }
+        }
+    }
+
+    /// "Heute" only for today, so the title never contradicts the day picker.
+    private var title: String {
+        switch model.selectedDay.days(until: model.today) {
+        case 0: "Heute"
+        case 1: "Gestern"
+        default: Format.weekday(model.selectedDay)
         }
     }
 
@@ -179,7 +189,7 @@ struct TodayView: View {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 .padding(16)
-                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -189,7 +199,7 @@ struct TodayView: View {
 
     private func jumpBanner(_ jump: RestingHeartRateJump) -> some View {
         let lower = jump.delta < 0
-        return Card {
+        return Panel(spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "waveform.path.ecg")
                     .font(.title3)
@@ -219,7 +229,7 @@ struct TodayView: View {
             }
             .controlSize(.large)
         }
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.medication, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Color.medication, lineWidth: 2))
     }
 
     /// A lower resting HR most likely means a beta blocker started; a higher one under a beta blocker a pause.
@@ -251,7 +261,7 @@ struct TodayView: View {
     }
 
     private func calibrationCard(nights: Int, required: Int, _ dashboard: Dashboard) -> some View {
-        Card {
+        Panel(spacing: 8) {
             Text(dashboard.phase == nil ? "Grundlinie im Aufbau" : "Neue Grundlinie im Aufbau").font(.headline)
             HStack(spacing: 4) {
                 ForEach(0..<required, id: \.self) { index in

@@ -36,35 +36,12 @@ struct TodayRings: View {
     }
 
     private func number(_ value: String, unit: String? = nil, caption: String? = nil) -> some View {
-        VStack(spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(value).font(.system(size: size * 0.26, weight: .bold, design: .rounded)).monospacedDigit()
-                if let unit { Text(unit).font(.system(size: size * 0.145, weight: .bold, design: .rounded)) }
-            }
-            if let caption { Text(caption).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
-        }
-        .minimumScaleFactor(0.6)
-        .lineLimit(1)
-        .padding(.horizontal, 12)
+        RingNumber(value: value, unit: unit, caption: caption, size: size)
     }
 
     private var recovery: some View {
-        titled("Recovery") {
-            switch dashboard.recovery {
-            case let .score(score):
-                let color = Color.recovery(score.zone).opacity(reserved ? 0.45 : 1)
-                MetricRing(progress: score.value / 100, colors: [color.opacity(0.75), color], track: color.opacity(0.24), size: size) {
-                    number("\(Int(score.value.rounded()))", unit: "%", caption: reserved ? "Vorbehalt" : nil)
-                }
-            case let .calibrating(nights, required):
-                MetricRing(progress: Double(nights) / Double(required), colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
-                    number("\(nights)/\(required)", caption: "Kalibrierung")
-                }
-            case .noData:
-                MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) { number("–", caption: "Keine Nacht") }
-            }
-        }
-        .accessibilityElement(children: .combine)
+        titled("Recovery") { RecoveryRing(recovery: dashboard.recovery, reserved: reserved, size: size) }
+            .accessibilityElement(children: .combine)
     }
 
     private var strain: some View {
@@ -86,6 +63,53 @@ struct TodayRings: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The number in the middle of a ring; it grows with the ring.
+struct RingNumber: View {
+    let value: String
+    var unit: String?
+    var caption: String?
+    var size: CGFloat = 104
+
+    var body: some View {
+        VStack(spacing: 1) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text(value).font(.system(size: size * 0.26, weight: .bold, design: .rounded)).monospacedDigit()
+                if let unit { Text(unit).font(.system(size: size * 0.145, weight: .bold, design: .rounded)) }
+            }
+            if let caption { Text(caption).font(.caption2.weight(.semibold)).foregroundStyle(.secondary) }
+        }
+        .minimumScaleFactor(0.6)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+    }
+}
+
+/// The recovery ring of Heute and of the Recovery page.
+struct RecoveryRing: View {
+    let recovery: RecoveryResult
+    /// Dimmed while a resting heart rate jump is unexplained.
+    var reserved = false
+    var size: CGFloat = 104
+
+    var body: some View {
+        switch recovery {
+        case let .score(score):
+            let color = Color.recovery(score.zone).opacity(reserved ? 0.45 : 1)
+            MetricRing(progress: score.value / 100, colors: [color.opacity(0.75), color], track: color.opacity(0.24), size: size) {
+                RingNumber(value: "\(Int(score.value.rounded()))", unit: "%", caption: reserved ? "Vorbehalt" : nil, size: size)
+            }
+        case let .calibrating(nights, required):
+            MetricRing(progress: Double(nights) / Double(required), colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
+                RingNumber(value: "\(nights)/\(required)", caption: "Kalibrierung", size: size)
+            }
+        case .noData:
+            MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
+                RingNumber(value: "–", caption: "Keine Nacht", size: size)
+            }
+        }
     }
 }
 
@@ -161,8 +185,8 @@ struct JournalPromptRow: View {
             .padding(.vertical, 12)
             .padding(.leading, 12)
             .padding(.trailing, 14)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Corner.card))
         }
         .buttonStyle(.plain)
     }
@@ -398,7 +422,7 @@ extension Color {
     }
 
     static let vitalsBand = Color(light: 0xD6E8FB, dark: 0x1D3A5C)
-    static let vitalsDot = Color(light: 0x2B7FD0, dark: 0x6FB6FF)
+    static let vitalsDot = Color(light: 0x1F6FB8, dark: 0x6FB6FF)
 }
 
 /// One contributor: name, value, level and a 0–100 bar.
@@ -418,7 +442,7 @@ struct ContributorRow: View {
                 }
                 Spacer(minLength: 8)
                 Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.level(score.level))
+                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -457,7 +481,7 @@ struct RecoveryContributorsCard: View {
                 ForEach(RecoveryContributor.Group.allCases, id: \.self) { group in
                     let members = score.contributors.filter { $0.contributor.group == group }
                     if !members.isEmpty {
-                        Text(Narrative.groupName(group)).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                        Text(Narrative.groupName(group)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                             .padding(.top, 4)
                         ForEach(members, id: \.contributor) { ContributorRow(score: $0, detailed: true) }
                     }
@@ -598,6 +622,6 @@ struct WorkoutRow: View {
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 }

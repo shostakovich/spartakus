@@ -6,7 +6,7 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: Colors of the Journal & Schlaf mockups
+// MARK: Colours
 
 extension Color {
     /// A color that differs between light and dark appearance.
@@ -28,15 +28,31 @@ extension Color {
     static let sleepDeep = Color(light: 0x5B3FD0, dark: 0x6E45F0)
     /// Worse than without / than usual. Orange and blue differ in lightness too, not only in hue.
     static let harm = Color(red: 0.91, green: 0.46, blue: 0.18)
-    static let harmText = Color(light: 0xC25E12, dark: 0xF0A060)
+    static let harmText = Color(light: 0xAD5210, dark: 0xF0A060)
     static let help = Color(light: 0x2B8FD0, dark: 0x56B4E9)
     static let helpText = Color(light: 0x1F6FA8, dark: 0x8DCFF2)
     static let nightTop = Color(light: 0xF1ECFF, dark: 0x241B45)
     static let nightBottom = Color(light: 0xE6DEFF, dark: 0x17132B)
     static let nightLine = Color(light: 0x6E4FE0, dark: 0x9D7BFF).opacity(0.22)
-    static let cardFill = Color(light: 0xFFFFFF, dark: 0x1C1C1E)
-    /// Cards and chips on a sheet (one step lighter than `cardFill` in dark mode).
-    static let raised = Color(light: 0xFFFFFF, dark: 0x2C2C2E)
+    /// The ground of every scrolling screen and sheet.
+    static var page: Color {
+        #if os(iOS)
+        Color(uiColor: .systemGroupedBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    /// Every card. The system lifts it one step on a sheet in the dark appearance.
+    static var cardFill: Color {
+        #if os(iOS)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        Color(nsColor: .controlBackgroundColor)
+        #endif
+    }
+
+    /// Tracks, icon tiles and tiles inside a card.
     static let fill = Color(light: 0xEDEDF0, dark: 0x2C2C2E)
     static let unsure = Color(light: 0x8A8A8E, dark: 0x8E8E93)
 
@@ -65,18 +81,30 @@ private extension NSColor {
 
 // MARK: Cards
 
-/// The rounded card of the mockups (22 pt corners).
+enum Corner {
+    static let card: CGFloat = 22
+    /// A small tile, on the page or inside a card.
+    static let tile: CGFloat = 16
+}
+
+/// The one card.
 struct Panel<Content: View>: View {
     var spacing: CGFloat = 12
     var padding: CGFloat = 16
+    var cornerRadius = Corner.card
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) { content }
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
+}
+
+extension View {
+    /// The grouped ground behind a scrolling screen.
+    func onPage() -> some View { background(Color.page) }
 }
 
 /// Title left, detail right, on one baseline.
@@ -96,12 +124,14 @@ struct PanelHeader: View {
 /// The night-blue card for the bedtime.
 struct NightBackground: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
+        RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
             .fill(LinearGradient(colors: [.nightTop, .nightBottom], startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.nightLine))
+            .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Color.nightLine))
     }
 }
 
+/// A coloured dot with its meaning in words. Status colours never colour the text itself: system yellow and
+/// green are unreadable on a light card.
 struct LegendDot: View {
     let color: Color
     let text: String
@@ -198,11 +228,13 @@ struct MetricRing<Center: View>: View {
 /// Lays out children in rows, wrapping like text.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
+    /// Between rows; the same as `spacing` unless set.
+    var lineSpacing: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = rows(subviews, width: proposal.width ?? .infinity)
         let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        let height = rows.map(\.height).reduce(0, +) + (lineSpacing ?? spacing) * CGFloat(max(0, rows.count - 1))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
@@ -215,7 +247,7 @@ struct FlowLayout: Layout {
                 subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
                 x += size.width + spacing
             }
-            y += row.height + spacing
+            y += row.height + (lineSpacing ?? spacing)
         }
     }
 
@@ -238,6 +270,7 @@ struct FlowLayout: Layout {
     }
 }
 
+/// A 36 pt capsule inside a 44 pt touch target.
 struct TagChip: View {
     let title: String
     let isOn: Bool
@@ -249,10 +282,11 @@ struct TagChip: View {
                 .font(.subheadline.weight(isOn ? .semibold : .medium))
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
-                .foregroundStyle(isOn ? Color.raised : Color.primary)
-                .background(isOn ? Color.primary : Color.raised, in: Capsule())
+                .foregroundStyle(isOn ? Color.cardFill : Color.primary)
+                .background(isOn ? Color.primary : Color.cardFill, in: Capsule())
                 .overlay(Capsule().strokeBorder(.primary.opacity(isOn ? 0 : 0.08)))
-                .contentShape(Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])
