@@ -46,6 +46,23 @@ login keychain.
 If `xcode-select` points at the Command Line Tools, prefix with
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (or run `sudo xcode-select -s /Applications/Xcode.app`).
 
+## Demo data
+
+The simulator has no Apple Health, and CloudKit day packages don't reach it. Launched with `--demo`, the app
+shows invented data instead: fourteen months of nights, three months of heart rate and workouts, a journal and
+a running beta-blocker phase (`DemoData` in `StrainCore`). The same moment always gives the same data.
+
+```sh
+xcrun simctl launch --terminate-running-process booted de.rocu.spartakus --demo   # iPhone or iPad simulator
+open -n /Applications/Spartakus.app --args --demo                                # Mac
+```
+
+In Xcode: *Product* → *Scheme* → *Edit Scheme…* → *Run* → *Arguments* → `--demo`.
+
+Demo data lives in a store in memory and in settings that start empty on every launch. In this mode the app
+creates no HealthKit, Oura, CloudKit or iCloud key-value object and leaves the Keychain alone, so nothing invented
+can reach the real data or other devices. An unsigned build runs too.
+
 ## Oura app registration
 
 Personal access tokens are gone, so the app uses OAuth2.

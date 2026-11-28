@@ -30,11 +30,13 @@ final class AppSettings {
     /// The day the user answered "Nein" to a resting HR jump; jumps that started before are not shown again.
     var dismissedJumpOn: LocalDate? { didSet { persist() } }
 
-    private let defaults: UserDefaults
-    private let secretItem = KeychainItem(service: "de.rocu.spartakus.oura", account: "clientSecret")
+    let defaults: UserDefaults
+    private let secretItem: KeychainItem?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         secretItem: KeychainItem? = KeychainItem(service: "de.rocu.spartakus.oura", account: "clientSecret")) {
         self.defaults = defaults
+        self.secretItem = secretItem
         metrics = defaults.data(forKey: "metrics").flatMap { try? JSONDecoder().decode(MetricsSettings.self, from: $0) } ?? MetricsSettings()
         ouraClientID = defaults.string(forKey: "ouraClientID") ?? ""
         deviceRole = defaults.string(forKey: "deviceRole").flatMap(DeviceRole.init(rawValue:)) ?? DeviceRole.platformDefault
@@ -42,9 +44,9 @@ final class AppSettings {
     }
 
     var ouraClientSecret: String {
-        get { (try? secretItem.read()).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        get { (try? secretItem?.read()).flatMap { $0 }.map { String(decoding: $0, as: UTF8.self) } ?? "" }
         set {
-            if newValue.isEmpty { try? secretItem.delete() } else { try? secretItem.write(Data(newValue.utf8)) }
+            if newValue.isEmpty { try? secretItem?.delete() } else { try? secretItem?.write(Data(newValue.utf8)) }
         }
     }
 

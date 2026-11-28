@@ -22,7 +22,7 @@ enum PushRouter {
 #if os(iOS)
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        application.registerForRemoteNotifications()
+        if !DemoMode.isActive { application.registerForRemoteNotifications() }
         return true
     }
 
@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 #else
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApplication.shared.registerForRemoteNotifications()
+        if !DemoMode.isActive { NSApplication.shared.registerForRemoteNotifications() }
     }
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {

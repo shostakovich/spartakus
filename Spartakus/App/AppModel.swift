@@ -8,10 +8,13 @@ import StrainCore
 final class AppModel {
     let settings: AppSettings
     let store: DataStore
+    /// Invented data instead of Health, Oura and iCloud; none of them exists then.
+    private let demo: DemoData?
     private let healthKit: HealthKitImporter?
     private var ouraAuth: OuraAuthenticator?
-    private let cloudStore = CloudKitPackageStore()
-    private let cloudSettings = CloudSettingsSync()
+    private let cloudStore: CloudKitPackageStore?
+    private let cloudSettings: CloudSettingsSync?
+    private var defaults: UserDefaults { settings.defaults }
 
     var selectedDay = LocalDate(.now, in: .current)
     private(set) var dashboard: Dashboard?
@@ -42,12 +45,16 @@ final class AppModel {
     var engine: MetricsEngine { MetricsEngine(settings: settings.metrics) }
     var today: LocalDate { LocalDate(.now, in: .current) }
 
-    init(container: ModelContainer, settings: AppSettings = AppSettings()) {
+    init(container: ModelContainer, settings: AppSettings = AppSettings(), demo: DemoData? = nil) {
         self.settings = settings
+        self.demo = demo
         appliedMetrics = settings.metrics
         store = DataStore(modelContainer: container)
-        healthKit = HealthKitImporter.isAvailable ? HealthKitImporter() : nil
-        ouraAuth = makeOuraAuth()
+        let isLive = demo == nil
+        healthKit = isLive && HealthKitImporter.isAvailable ? HealthKitImporter() : nil
+        cloudStore = isLive ? CloudKitPackageStore() : nil
+        cloudSettings = isLive ? CloudSettingsSync() : nil
+        if isLive { ouraAuth = makeOuraAuth() }
     }
 
     func start() async {
@@ -72,7 +79,8 @@ final class AppModel {
     }
 
     private func prepareOnce() async {
-        cloudSettings.start { [weak self] in
+        if let demo { journal = (try? await store.merge(journal: demo.journal)) ?? journal }
+        cloudSettings?.start { [weak self] in
             Task { await self?.pullCloudSettings() }
         }
         await pullCloudSettings()
@@ -81,7 +89,7 @@ final class AppModel {
         if settings.deviceRole == .source, let healthKit {
             await healthKit.observeChanges { [weak self] in await self?.backgroundSync(reason: "health") }
         }
-        if settings.deviceRole == .receiver {
+        if settings.deviceRole == .receiver, let cloudStore {
             do { try await cloudStore.subscribeToChanges() } catch { syncFailures["push"] = String(describing: error) }
         }
     }
@@ -99,10 +107,11 @@ final class AppModel {
     private(set) var history: HistoryState = .pending
     private var historyTask: Task<Bool, Never>?
 
-    private var isSource: Bool { settings.deviceRole == .source }
+    private var isSource: Bool { demo == nil && settings.deviceRole == .source }
 
     private func importers() -> [any SourceImporter] {
-        guard isSource else { return [CloudImporter(remote: cloudStore)] }
+        if let demo { return [DemoImporter(data: demo)] }
+        guard isSource else { return cloudStore.map { [CloudImporter(remote: $0)] } ?? [] }
         var importers: [any SourceImporter] = []
         if let healthKit { importers.append(healthKit) }
         if isOuraConnected, let ouraAuth {
@@ -323,7 +332,7 @@ final class AppModel {
     private func storeJournal(_ change: Journal) async {
         do {
             journal = try await store.merge(journal: change)
-            cloudSettings.push(journal: journal)
+            cloudSettings?.push(journal: journal)
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -332,7 +341,7 @@ final class AppModel {
 
     /// The Alkoholpause experiment is not built yet; the button only remembers that it was asked for.
     func startExperiment(tag: TagKey) {
-        UserDefaults.standard.set(Date.now, forKey: "experiment.\(tag)")
+        defaults.set(Date.now, forKey: "experiment.\(tag)")
     }
 
     // MARK: Heart rate & medication
@@ -395,7 +404,7 @@ final class AppModel {
     private func applyOverride(_ override: DedupOverride, day: LocalDate) async {
         do {
             try await store.addOverride(override)
-            cloudSettings.push(overrides: try await store.loggedOverrides())
+            cloudSettings?.push(overrides: try await store.loggedOverrides())
             try await store.recomputeLoads(days: [day], engine: engine)
             await refresh()
         } catch {
@@ -408,8 +417,8 @@ final class AppModel {
     /// Days whose package still has to be (re)uploaded; kept across launches so nothing is lost when
     /// the app stops in the middle of a long upload.
     private var pendingUploadDays: Set<LocalDate> {
-        get { Set((UserDefaults.standard.stringArray(forKey: "pendingUploadDays") ?? []).compactMap(LocalDate.init(isoString:))) }
-        set { UserDefaults.standard.set(newValue.map(\.description).sorted(), forKey: "pendingUploadDays") }
+        get { Set((defaults.stringArray(forKey: "pendingUploadDays") ?? []).compactMap(LocalDate.init(isoString:))) }
+        set { defaults.set(newValue.map(\.description).sorted(), forKey: "pendingUploadDays") }
     }
 
     private func markForUpload(_ days: Set<LocalDate>) {
@@ -418,6 +427,7 @@ final class AppModel {
 
     /// Uploads at most `limit` packages, newest first. Returns whether everything is uploaded, nil on failure.
     private func uploadPending(limit: Int) async -> Bool? {
+        guard let cloudStore else { return true }
         do {
             let outcome = try await PackageUploader(local: store, remote: cloudStore)
                 .upload(changedDays: pendingUploadDays, limit: limit)
@@ -435,12 +445,13 @@ final class AppModel {
     func metricsChanged() async {
         guard appliedMetrics != settings.metrics else { return }
         appliedMetrics = settings.metrics
-        cloudSettings.push(metrics: settings.metrics)
+        cloudSettings?.push(metrics: settings.metrics)
         await recomputeAll()
         await refreshTrends()
     }
 
     private func pullCloudSettings() async {
+        guard let cloudSettings else { return }
         var changed = false
         if let remote = cloudSettings.remoteMetrics, remote != settings.metrics {
             settings.metrics = remote
@@ -491,6 +502,7 @@ final class AppModel {
     }
 
     func connectOura() async {
+        guard demo == nil else { return }
         ouraAuth = makeOuraAuth()
         do {
             try await ouraAuth?.connect()
