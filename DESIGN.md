@@ -200,7 +200,7 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
   The line comes from `Narrative.igelGreeting`: one sentence per state of the day, in his voice (a trainer with
   humour who likes a good night as much as a hard session). The factual sentence under him stays factual.
 - His picture is a crop of the app icon (`Assets.xcassets/Igel.imageset`, scaled from `icon-ios-1024.png`) until
-  cut-out art exists.
+  cut-out art exists. The pictures to make, and the brief for making them, are in `design/igel/README.md`.
 
 ### Cards / Containers
 
