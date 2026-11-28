@@ -79,6 +79,7 @@ struct GoalEditSheet: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle(original == nil ? "Neues Ziel" : "Ziel bearbeiten")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

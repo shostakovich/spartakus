@@ -35,13 +35,8 @@ struct TodayView: View {
             .frame(maxWidth: .infinity)
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(alignment: .top) {
-            RadialGradient(colors: [Color(light: 0xFFF6DA, dark: 0x1F1A08), .clear], center: .top, startRadius: 0, endRadius: 420)
-                .frame(height: 360)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-        }
-        .navigationTitle("Heute")
+        .onPage()
+        .navigationTitle(title)
         .refreshable { await model.sync() }
         .toolbar { toolbar }
         .sheet(item: $phaseDraft) { draft in
@@ -63,8 +58,19 @@ struct TodayView: View {
             if model.isSyncing {
                 ProgressView()
             } else {
-                Button("Synchronisieren", systemImage: "arrow.triangle.2.circlepath") { Task { await model.sync() } }
+                Button("Synchronisieren", systemImage: model.syncFailures.isEmpty ? "arrow.triangle.2.circlepath" : "exclamationmark.arrow.triangle.2.circlepath") {
+                    Task { await model.sync() }
+                }
             }
+        }
+    }
+
+    /// "Heute" only for today, so the title never contradicts the day picker.
+    private var title: String {
+        switch model.selectedDay.days(until: model.today) {
+        case 0: "Heute"
+        case 1: "Gestern"
+        default: Format.weekday(model.selectedDay)
         }
     }
 
@@ -95,21 +101,39 @@ struct TodayView: View {
         if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
     }
 
+    /// Today the Igel speaks first; the sentence under him stays factual.
+    @ViewBuilder
     private func story(_ dashboard: Dashboard) -> some View {
-        let isToday = dashboard.day == model.today
-        let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
-        return Group {
-            if let bedtime {
-                Text(Narrative.headline(dashboard.recovery) + " Heute um ")
-                    + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary).fontDesign(.rounded)
-                    + Text(" ins Bett.")
-            } else {
-                Text(Narrative.headline(dashboard.recovery))
-            }
+        let moment = dashboard.day == model.today ? igelMoment(dashboard) : nil
+        VStack(alignment: .leading, spacing: 10) {
+            if let moment { IgelGreeting(moment: moment) }
+            headline(dashboard, moment: moment)
         }
-        .font(.body)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What the Igel or the calibration card already says is not said again: before the first night nothing is
+    /// left, on a calibrating day only the bedtime.
+    @ViewBuilder
+    private func headline(_ dashboard: Dashboard, moment: IgelMoment?) -> some View {
+        let bedtime = moment == nil ? nil : dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) }
+        let isCalibrating = if case .calibrating = dashboard.recovery { moment != nil } else { false }
+        let recovery = isCalibrating ? "" : Narrative.headline(dashboard.recovery) + " "
+        if moment != .welcome, moment != .warmUp, !(isCalibrating && bedtime == nil) {
+            Group {
+                if let bedtime {
+                    Text(recovery + "Heute um ") + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary) + Text(" ins Bett.")
+                } else {
+                    Text(Narrative.headline(dashboard.recovery))
+                }
+            }
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func igelMoment(_ dashboard: Dashboard) -> IgelMoment {
+        DemoMode.igelMoment ?? IgelMoment(dashboard: dashboard, now: .now, isSyncing: model.isSyncing)
     }
 
     private func narrow(_ dashboard: Dashboard) -> some View {
@@ -193,7 +217,7 @@ struct TodayView: View {
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
                 .padding(16)
-                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -203,7 +227,7 @@ struct TodayView: View {
 
     private func jumpBanner(_ jump: RestingHeartRateJump) -> some View {
         let lower = jump.delta < 0
-        return Card {
+        return Panel(spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: "waveform.path.ecg")
                     .font(.title3)
@@ -233,7 +257,7 @@ struct TodayView: View {
             }
             .controlSize(.large)
         }
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.medication, lineWidth: 2))
+        .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Color.medication, lineWidth: 2))
     }
 
     /// A lower resting HR most likely means a beta blocker started; a higher one under a beta blocker a pause.
@@ -265,7 +289,7 @@ struct TodayView: View {
     }
 
     private func calibrationCard(nights: Int, required: Int, _ dashboard: Dashboard) -> some View {
-        Card {
+        Panel(spacing: 8) {
             Text(dashboard.phase == nil ? "Grundlinie im Aufbau" : "Neue Grundlinie im Aufbau").font(.headline)
             HStack(spacing: 4) {
                 ForEach(0..<required, id: \.self) { index in

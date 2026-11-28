@@ -109,7 +109,7 @@ public protocol CanonicalStore: Sendable {
 
 public struct SyncReport: Sendable, Hashable {
     public var recordCounts: [String: Int] = [:]
-    public var failures: [String: String] = [:]
+    public var failures: [String: Problem] = [:]
     public var affectedDays: Set<LocalDate> = []
     /// Days with changed vitals only (see `ImportBatch.vitalDays`).
     public var vitalDays: Set<LocalDate> = []
@@ -146,7 +146,7 @@ public actor SyncCoordinator {
                     step.reachedBack = backfill.coveredFrom(result.anchor.tokens)
                     return step
                 } catch {
-                    step.failures[importer.id] = String(describing: error)
+                    step.failures[importer.id] = Problem(error)
                 }
             }
         }
@@ -174,7 +174,7 @@ public actor SyncCoordinator {
                 report.affectedDays.formUnion(deletedDays)
                 report.vitalDays.formUnion(result.batch.vitalDays)
             } catch {
-                report.failures[importer.id] = String(describing: error)
+                report.failures[importer.id] = Problem(error)
             }
         }
         return report
@@ -272,7 +272,7 @@ public struct BackfillStep: Sendable, Hashable {
     public var progressed = false
     public var kind: HistoryBackfill.Kind?
     public var affectedDays: Set<LocalDate> = []
-    public var failures: [String: String] = [:]
+    public var failures: [String: Problem] = [:]
     /// Oldest day of `kind` covered by the importer that just ran.
     public var reachedBack: LocalDate?
 

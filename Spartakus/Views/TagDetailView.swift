@@ -12,6 +12,7 @@ struct TagDetailView: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
         }
+        .onPage()
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -31,7 +32,6 @@ struct TagDetailContent: View {
                 header(recovery)
                 distribution(recovery, insights: insights)
                 tiles(insights)
-                if case .manual = tag, (recovery.difference ?? 0) < 0 { experiment }
                 recent(insights)
                 Text(footnote).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
             }
@@ -70,21 +70,21 @@ struct TagDetailContent: View {
                     Spacer()
                     if impact.difference != nil {
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(Format.signedInt(difference)).font(.system(size: 34, weight: .bold, design: .rounded))
+                            Text(Format.signedInt(difference)).heroNumber(34)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
                             Text("Punkte").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
                 .padding(16)
-                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
             } else {
                 VStack(spacing: 8) {
                     TagIcon(tag: tag, color: color, size: 64)
                     Text(name).font(.largeTitle.bold())
                     if impact.difference != nil {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(Format.signedInt(difference)).font(.system(size: 44, weight: .bold, design: .rounded))
+                            Text(Format.signedInt(difference)).heroNumber(44)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
                             Text("Recovery-Punkte").font(.title3.weight(.semibold))
                         }
@@ -223,31 +223,11 @@ struct TagDetailContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.tile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Experiment and recent days
-
-    private var experiment: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "flask")
-                .font(.title3)
-                .foregroundStyle(Color.helpText)
-                .frame(width: 44, height: 44)
-                .background(Color.help.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(tag == .manual("alkohol") ? "Alkoholpause · 14 Tage" : "Pause von \(name) · 14 Tage").font(.headline)
-                Text("Danach siehst du den Vergleich.").font(.footnote).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Starten") { model.startExperiment(tag: tag) }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-        }
-        .padding(16)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-    }
+    // MARK: Recent days
 
     @ViewBuilder
     private func recent(_ insights: JournalInsights) -> some View {

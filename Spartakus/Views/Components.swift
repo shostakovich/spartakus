@@ -25,59 +25,21 @@ extension Color {
     }
 }
 
-struct RingView: View {
-    let progress: Double
-    let color: Color
-    let value: String
-    let title: String
-    var caption: String?
-    /// Small tag under the title, e.g. "Betablocker".
-    var label: String?
-
-    var body: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Circle().stroke(color.opacity(0.18), lineWidth: 10)
-                Circle()
-                    .trim(from: 0, to: max(0.001, min(1, progress)))
-                    .stroke(color, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeOut, value: progress)
-                VStack(spacing: 0) {
-                    Text(value).font(.title2.bold().monospacedDigit()).minimumScaleFactor(0.6)
-                    if let caption { Text(caption).font(.caption2).foregroundStyle(.secondary) }
-                }
-                .padding(12)
-            }
-            .frame(width: 96, height: 96)
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
-            if let label { PhaseLabel(text: label).padding(.top, -4) }
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct Card<Content: View>: View {
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) { content }
-            .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16))
-    }
-}
-
+/// A small tile with one value. `dot` is the colour the value has in a chart or ring next to it.
 struct MetricTile: View {
     let title: String
     let value: String
     var detail: String?
-    var color: Color = .primary
+    var dot: Color?
+    var isMuted = false
 
     var body: some View {
-        Card {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(color)
+        Panel(spacing: 4, cornerRadius: Corner.tile) {
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(dot).frame(width: 8, height: 8) }
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(value).font(.title3.bold()).fontDesign(.rounded).monospacedDigit().foregroundStyle(isMuted ? .secondary : .primary)
             if let detail { Text(detail).font(.caption2).foregroundStyle(.secondary) }
         }
     }
@@ -92,7 +54,6 @@ struct SourceBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(source.color.opacity(0.18), in: Capsule())
-            .foregroundStyle(source.color)
     }
 }
 
@@ -257,7 +218,6 @@ struct PhaseLabel: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(Color.medication.opacity(0.18), in: RoundedRectangle(cornerRadius: 6))
-            .foregroundStyle(Color.medication)
     }
 }
 

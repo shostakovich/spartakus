@@ -1,0 +1,13 @@
+Tool: image_gen.imagegen (built-in)
+Model: Tool-managed image model (model identifier not exposed)
+Date: 2026-11-28
+
+Generate one square product-style cutout of the same plush toy hedgehog in a new pose. Image 1 (character.png) is the authoritative character sheet. Image 2 (reference.png) is the app icon and provides secondary character context only. Match image 1's face, proportions, colors and fabric exactly. The toy has soft matte fabric with short visible fibres, a beige body, thick knitted maroon spines, two black bead eyes with one white highlight each, a dark oval nose, and a small closed smile. His terry-cloth headband has teal on top, cream in the middle, and raspberry below. He wears matching striped wristbands and leg warmers and has a small lavender terry towel.
+
+He is peacefully asleep, curled up on his side. His striped headband has slipped down over both eyes like a sleep mask, leaving the nose and small closed smile visible. His lavender towel is draped over him as a blanket. Show only the hedgehog and the named accessories.
+
+Show the whole figure, centered and fully inside the square frame, occupying about 85 percent of the frame height. View him from the front at his eye level. Use soft, even studio lighting from the upper left. Output a genuinely transparent PNG with a real alpha channel. No ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, sweat drops, or sparkles.
+
+Reference images: design/igel/masters/igel-proud.png and Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: design/igel/tools/run-poses.sh (codex exec, Codex CLI 0.171.0-alpha.13.2, session model gpt-6.2-sol, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)

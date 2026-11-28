@@ -30,7 +30,14 @@ enum Narrative {
         }
     }
 
-    private static func lowerFirst(_ text: String) -> String { text.prefix(1).lowercased() + text.dropFirst() }
+    /// The phrase for a problem after "…, aber": lower case, unless it starts with a noun.
+    private static func midSentence(_ contributor: RecoveryContributor) -> String {
+        let text = phrase(contributor, good: false)
+        switch contributor {
+        case .hrvBalance, .sleepBalance, .activityBalance: return text
+        default: return text.prefix(1).lowercased() + text.dropFirst()
+        }
+    }
 
     /// "Ausgeglichene HRV, aber erhöhter Ruhepuls." A limit gets its own sentence.
     static func headline(_ recovery: RecoveryResult) -> String {
@@ -48,11 +55,63 @@ enum Narrative {
             let worst = score.byDeduction.first { $0.deduction >= 3 && $0.score < 85 }
             switch (best, worst) {
             case let (best?, worst?):
-                return "\(phrase(best.contributor, good: true)), aber \(lowerFirst(phrase(worst.contributor, good: false)))."
-            case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles im Bereich deiner Basis."
+                return "\(phrase(best.contributor, good: true)), aber \(midSentence(worst.contributor))."
+            case let (best?, nil): return "\(phrase(best.contributor, good: true)), alles nah an deiner Grundlinie."
             case let (nil, worst?): return "\(phrase(worst.contributor, good: false))."
-            default: return "Alles im Bereich deiner Basis."
+            default: return "Alles nah an deiner Grundlinie."
             }
+        }
+    }
+
+    /// The Igel's line on Heute: a trainer with humour who likes a good night as much as a hard session.
+    static func igelLine(_ moment: IgelMoment) -> String {
+        switch moment {
+        case .warmUp: "Ich wärme mich kurz auf."
+        case .welcome: "Noch keine Nacht da. Erst schlafen, dann reden wir."
+        case .noNightYet: "Deine Nacht ist noch unterwegs. Ich warte so lange."
+        case .calibrating: "Ich lerne dich noch kennen. Zahlen gibt es bald."
+        case .bedtime(isPast: false): "Stirnband ab. Gleich ist Winterschlaf."
+        case .bedtime(isPast: true): "Jetzt aber ab in den Bau."
+        case .enough: "Genug für heute. Stirnband ab, Füße hoch."
+        case .leaves: "Heute wie im November: Laub drüber und Ruhe."
+        case .goalReached: "Ziel erreicht. Den Rest des Tages rollen wir uns ein."
+        case .restDay: "Die Woche war hart genug. Heute locker."
+        case .halfPower: "Halbe Kraft heute. Ein Spaziergang zählt auch."
+        case let .greatNight(hours): "\(Format.hm(hours)) h geschlafen. Fast schon Winterschlaf. Heute darfst du ran."
+        case .ready: "Gut erholt. Raus aus dem Bau, heute geht was."
+        }
+    }
+
+    // MARK: Problems
+
+    /// What happened and what to do about it, in plain words. The raw text stays in the details.
+    static func problem(_ kind: Problem.Kind) -> (title: String, advice: String) {
+        switch kind {
+        case .offline: ("Keine Verbindung zum Internet.", "Sobald du wieder online bist, hole ich alles nach.")
+        case .iCloudAccount: ("Auf diesem Gerät ist kein iCloud-Account angemeldet.", "Melde dich in den Systemeinstellungen bei iCloud an.")
+        case .iCloud: ("iCloud hat nicht geantwortet.", "Ich versuche es beim nächsten Sync wieder.")
+        case .healthAccess: ("Spartakus darf Apple Health nicht lesen.", "Erlaube den Zugriff in den Einstellungen unter Health → Datenzugriff & Geräte.")
+        case .health: ("Apple Health ist gerade nicht erreichbar.", "Entsperre das iPhone und versuche es noch einmal.")
+        case .ouraSetup: ("Für Oura fehlt die Client-ID.", "Trage sie unter Einstellungen → Oura ein.")
+        case .ouraReconnect: ("Die Verbindung zu Oura ist abgelaufen.", "Verbinde Oura in den Einstellungen neu.")
+        case .ouraDenied: ("Oura hat den Zugriff nicht freigegeben.", "Verbinde noch einmal und erlaube den Zugriff.")
+        case .oura: ("Die Anmeldung bei Oura hat nicht geklappt.", "Versuche es noch einmal.")
+        case .newerVersion: ("Diese Daten stammen von einer neueren Version von Spartakus.", "Aktualisiere die App auf diesem Gerät.")
+        case .unknown: ("Da ist etwas schiefgegangen.", "Versuche es noch einmal.")
+        }
+    }
+
+    /// The name of a source of background failures (an importer's id, `push`, `icloud`, `local`).
+    static func sourceName(_ id: String) -> String {
+        if id.hasSuffix(".history") { return "\(sourceName(String(id.dropLast(8)))) · ältere Daten" }
+        return switch id {
+        case "healthkit": "Apple Health"
+        case "oura": "Oura"
+        case "garmin": "Garmin"
+        case "icloud": "iCloud"
+        case "push": "iCloud-Mitteilungen"
+        case "local": "Berechnung"
+        default: id
         }
     }
 
@@ -105,7 +164,7 @@ enum Narrative {
         }
     }
 
-    /// What the value was compared with: "Basis 41 bpm", "Bedarf 8:05 h", "üblich 9,8".
+    /// What the value was compared with: "Grundlinie 41 bpm", "Bedarf 8:05 h", "üblich 9,8".
     static func contributorReference(_ score: RecoveryContributorScore) -> String? {
         guard let reference = score.reference else {
             return switch score.contributor {
@@ -116,12 +175,12 @@ enum Narrative {
             }
         }
         return switch score.contributor {
-        case .hrvBalance: "7 Nächte · Basis \(Int(reference.rounded())) ms"
-        case .hrvLastNight: "Basis \(Int(reference.rounded())) ms"
-        case .restingHeartRate: "Basis \(Int(reference.rounded())) bpm"
-        case .temperature: "Abweichung zur Basis"
-        case .respiratoryRate: "Basis \(Format.number(reference, digits: 1)) /min"
-        case .oxygenSaturation: "Basis \(Format.number(reference, digits: 1)) %"
+        case .hrvBalance: "7 Nächte · Grundlinie \(Int(reference.rounded())) ms"
+        case .hrvLastNight: "Grundlinie \(Int(reference.rounded())) ms"
+        case .restingHeartRate: "Grundlinie \(Int(reference.rounded())) bpm"
+        case .temperature: "zur Grundlinie"
+        case .respiratoryRate: "Grundlinie \(Format.number(reference, digits: 1)) /min"
+        case .oxygenSaturation: "Grundlinie \(Format.number(reference, digits: 1)) %"
         case .sleep: "Bedarf \(Format.hm(reference)) h"
         case .previousDayActivity: "üblich \(Format.strain(reference))"
         default: nil

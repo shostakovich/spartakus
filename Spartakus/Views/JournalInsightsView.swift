@@ -21,6 +21,7 @@ struct JournalInsightsView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onPage()
         .navigationTitle("Journal-Einblicke")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -172,9 +173,9 @@ struct JournalInsightsView: View {
             }
             .padding(16)
             .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
                     .fill(LinearGradient(colors: [color.opacity(0.16), Color.cardFill], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(color.opacity(0.28)))
+                    .overlay(RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(color.opacity(0.28)))
             )
         }
         .buttonStyle(.plain)

@@ -31,12 +31,60 @@ struct TodayRings: View {
         VStack(spacing: 8) {
             ring()
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            if title == "Recovery", dashboard.phase?.isBetaBlocker == true { PhaseLabel(text: "Betablocker").padding(.top, -4) }
+            if title == "Recovery", dashboard.phase?.isBetaBlocker == true {
+                PhaseLabel(text: "Betablocker").lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge).padding(.top, -4)
+            }
         }
         .frame(maxWidth: .infinity)
     }
 
     private func number(_ value: String, unit: String? = nil, caption: String? = nil) -> some View {
+        RingNumber(value: value, unit: unit, caption: caption, size: size)
+    }
+
+    private var recovery: some View {
+        titled("Recovery") { RecoveryRing(recovery: dashboard.recovery, reserved: reserved, size: size) }
+            .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private var strain: some View {
+        if let strain = dashboard.strain, let range = dashboard.target?.range {
+            titled("Strain") {
+                MetricRing(progress: strain.strain / StrainScale.maximum, color: .strain, track: Color.strain.opacity(0.18),
+                           size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
+                    number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            titled("Strain") {
+                MetricRing(progress: 0, color: .gray, track: .gray.opacity(0.2), size: size) { number("–", caption: "Kein Tagespuls") }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var sleep: some View {
+        titled("Schlaf") {
+            MetricRing(progress: (dashboard.sleepPerformance ?? 0) / 100, color: .sleep, track: Color.sleep.opacity(0.18), size: size) {
+                number(dashboard.sleepPerformance.map { "\(Int($0.rounded()))" } ?? "–", unit: dashboard.sleepPerformance == nil ? nil : "%",
+                       caption: dashboard.night.map { "\(Format.hm($0.recovery.sleepDuration / 3600)) h" })
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The number in the middle of a ring. It grows with the ring and not with the text size: the ring is a drawing
+/// of fixed size, and its title underneath is the text that grows.
+struct RingNumber: View {
+    let value: String
+    var unit: String?
+    var caption: String?
+    var size: CGFloat = 104
+
+    var body: some View {
         VStack(spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(value).font(.system(size: size * 0.26, weight: .bold, design: .rounded)).monospacedDigit()
@@ -47,53 +95,33 @@ struct TodayRings: View {
         .minimumScaleFactor(0.6)
         .lineLimit(1)
         .padding(.horizontal, 12)
+        .dynamicTypeSize(.large)
     }
+}
 
-    private var recovery: some View {
-        titled("Recovery") {
-            switch dashboard.recovery {
-            case let .score(score):
-                let color = Color.recovery(score.zone).opacity(reserved ? 0.45 : 1)
-                MetricRing(progress: score.value / 100, colors: [color.opacity(0.75), color], track: color.opacity(0.24), size: size) {
-                    number("\(Int(score.value.rounded()))", unit: "%", caption: reserved ? "Vorbehalt" : nil)
-                }
-            case let .calibrating(nights, required):
-                MetricRing(progress: Double(nights) / Double(required), colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) {
-                    number("\(nights)/\(required)", caption: "Kalibrierung")
-                }
-            case .noData:
-                MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) { number("–", caption: "Keine Nacht") }
+/// The recovery ring of Heute and of the Recovery page.
+struct RecoveryRing: View {
+    let recovery: RecoveryResult
+    /// Dimmed while a resting heart rate jump is unexplained.
+    var reserved = false
+    var size: CGFloat = 104
+
+    var body: some View {
+        switch recovery {
+        case let .score(score):
+            let color = Color.recovery(score.zone).opacity(reserved ? 0.45 : 1)
+            MetricRing(progress: score.value / 100, color: color, track: color.opacity(0.24), size: size) {
+                RingNumber(value: "\(Int(score.value.rounded()))", unit: "%", caption: reserved ? "Vorbehalt" : nil, size: size)
+            }
+        case let .calibrating(nights, required):
+            MetricRing(progress: Double(nights) / Double(required), color: .gray, track: .gray.opacity(0.2), size: size) {
+                RingNumber(value: "\(nights)/\(required)", caption: "Kalibrierung", size: size)
+            }
+        case .noData:
+            MetricRing(progress: 0, color: .gray, track: .gray.opacity(0.2), size: size) {
+                RingNumber(value: "–", caption: "Keine Nacht", size: size)
             }
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var strain: some View {
-        if let strain = dashboard.strain, let range = dashboard.target?.range {
-            titled("Strain") {
-                MetricRing(progress: strain.strain / StrainScale.maximum, colors: [.strainLight, .strain], track: Color.strain.opacity(0.18),
-                           size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
-                    number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
-                }
-            }
-            .accessibilityElement(children: .combine)
-        } else {
-            titled("Strain") {
-                MetricRing(progress: 0, colors: [.gray, .gray], track: .gray.opacity(0.2), size: size) { number("–", caption: "Kein Tagespuls") }
-            }
-            .accessibilityElement(children: .combine)
-        }
-    }
-
-    private var sleep: some View {
-        titled("Schlaf") {
-            MetricRing(progress: (dashboard.sleepPerformance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.18), size: size) {
-                number(dashboard.sleepPerformance.map { "\(Int($0.rounded()))" } ?? "–", unit: dashboard.sleepPerformance == nil ? nil : "%",
-                       caption: dashboard.night.map { "\(Format.hm($0.recovery.sleepDuration / 3600)) h" })
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -106,7 +134,7 @@ struct SleepLine: View {
             NavigationLink(value: SleepRoute(day: dashboard.day)) {
                 HStack(spacing: 10) {
                     Image(systemName: "moon.fill").foregroundStyle(Color.sleepText)
-                    Text(line).font(.subheadline).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(line).font(.subheadline).lineLimit(2).minimumScaleFactor(0.8).multilineTextAlignment(.leading)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                 }
@@ -169,8 +197,8 @@ struct JournalPromptRow: View {
             .padding(.vertical, 12)
             .padding(.leading, 12)
             .padding(.trailing, 14)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 22))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Corner.card))
         }
         .buttonStyle(.plain)
     }
@@ -217,8 +245,7 @@ struct BedtimeCard: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(Format.clock(plan.bedtime))
-                    .font(.system(size: 52, weight: .bold, design: .rounded)).monospacedDigit()
-                    .minimumScaleFactor(0.6)
+                    .heroNumber(52)
                 Text(detailed ? "Wecker ~\(Format.clock(plan.wake)) · gelernt" : "für \(Format.hm(plan.plannedSleepHours)) h · Wecker ~\(Format.clock(plan.wake))")
                     .font(.subheadline).foregroundStyle(Color.sleepSoft)
             }
@@ -268,7 +295,7 @@ struct NeedLegend: View {
     let need: SleepNeed
 
     var body: some View {
-        HStack(spacing: 14) {
+        FlowLayout(spacing: 14, lineSpacing: 4) {
             LegendDot(color: .sleep, text: "Basis \(Format.hm(need.baseHours))")
             LegendDot(color: .strain, text: "Strain \(Format.signedHM(need.strainHours))")
             LegendDot(color: .harm, text: "Schuld \(Format.signedHM(need.paybackHours))")
@@ -276,7 +303,6 @@ struct NeedLegend: View {
         .font(.footnote)
         .foregroundStyle(Color.sleepSoft)
         .lineLimit(1)
-        .minimumScaleFactor(0.8)
     }
 }
 
@@ -287,6 +313,8 @@ struct StrainTargetCard: View {
     let target: StrainTarget
     let strain: Double
     var compact = false
+    /// The row of the scale grows with the text size.
+    @ScaledMetric(relativeTo: .caption) private var scaleHeight: CGFloat = 14
 
     var body: some View {
         let range = target.range
@@ -354,7 +382,8 @@ struct StrainTargetCard: View {
                         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.strain, lineWidth: 1))
                         .frame(width: x(range.upperBound) - x(range.lowerBound), height: 24)
                         .offset(x: x(range.lowerBound))
-                    Capsule().fill(LinearGradient(colors: [.strainLight, .strain], startPoint: .leading, endPoint: .trailing))
+                    Capsule().fill(Color.strain)
+                        .overlay(BandStripes().padding(.horizontal, 5))
                         .frame(width: max(10, x(strain)), height: 10)
                     RoundedRectangle(cornerRadius: 2).fill(Color.primary).frame(width: 4, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.cardFill, lineWidth: 1))
@@ -365,15 +394,18 @@ struct StrainTargetCard: View {
             .frame(height: 34)
             GeometryReader { proxy in
                 let w = proxy.size.width
+                // The scale only: the value itself is in the ring and in the sentence above. An end of the scale
+                // gives way when a bound of the target would sit on it.
+                let lower = range.lowerBound / maximum, upper = range.upperBound / maximum
+                let room = 2.2 * scaleHeight / max(w, 1)
                 ZStack(alignment: .topLeading) {
-                    label("0", at: 0, width: w, align: .leading)
-                    label(Format.strain(strain), at: strain / maximum, width: w, color: .primary)
-                    label(Int(range.lowerBound).formatted(), at: range.lowerBound / maximum, width: w, color: .strainText)
-                    label(Int(range.upperBound).formatted(), at: range.upperBound / maximum, width: w, color: .strainText)
-                    label("21", at: 1, width: w, align: .trailing)
+                    if lower > room { label("0", at: 0, width: w, align: .leading) }
+                    label(Int(range.lowerBound).formatted(), at: lower, width: w, color: .strainText)
+                    label(Int(range.upperBound).formatted(), at: upper, width: w, color: .strainText)
+                    if upper < 1 - room { label(Int(maximum).formatted(), at: 1, width: w, align: .trailing) }
                 }
             }
-            .frame(height: 14)
+            .frame(height: scaleHeight)
         }
         .accessibilityElement()
         .accessibilityLabel("Strain \(Format.strain(strain)), Zielbereich \(rangeText(range))")
@@ -407,7 +439,7 @@ extension Color {
     }
 
     static let vitalsBand = Color(light: 0xD6E8FB, dark: 0x1D3A5C)
-    static let vitalsDot = Color(light: 0x2B7FD0, dark: 0x6FB6FF)
+    static let vitalsDot = Color(light: 0x1F6FB8, dark: 0x6FB6FF)
 }
 
 /// One contributor: name, value, level and a 0–100 bar.
@@ -427,7 +459,7 @@ struct ContributorRow: View {
                 }
                 Spacer(minLength: 8)
                 Text(Narrative.contributorValue(score)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.level(score.level))
+                Text(Narrative.levelName(score.level)).font(.subheadline.weight(.semibold))
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -466,7 +498,7 @@ struct RecoveryContributorsCard: View {
                 ForEach(RecoveryContributor.Group.allCases, id: \.self) { group in
                     let members = score.contributors.filter { $0.contributor.group == group }
                     if !members.isEmpty {
-                        Text(Narrative.groupName(group)).font(.caption.weight(.semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+                        Text(Narrative.groupName(group)).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                             .padding(.top, 4)
                         ForEach(members, id: \.contributor) { ContributorRow(score: $0, detailed: true) }
                     }
@@ -607,7 +639,7 @@ struct WorkoutRow: View {
         }
         .padding(.vertical, 14)
         .padding(.horizontal, 16)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
     }
 }
 

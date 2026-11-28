@@ -1,0 +1,13 @@
+Tool: image_gen.imagegen (built-in)
+Model: Not disclosed by the built-in image generation tool
+Date: 2026-11-28
+
+Exact prompt:
+Use case: product-mockup
+Use the attached reference.png as the character reference. Generate a faithful head-and-shoulders portrait of the same friendly plush toy hedgehog, preserving his face shape, proportions, colors, and fabric details. He has a beige body made of soft matte fabric with short visible fibres, thick knitted maroon spines, two black bead eyes with a white highlight in each, a dark oval nose, and a small closed smile. His terry-cloth headband has three stripes, teal on top, cream in the middle, and raspberry below.
+Center him facing the viewer straight on, with the head about 80 percent of the frame height. Keep the face, headband, and first row of spines clearly readable at thumbnail size. Use soft, even studio lighting from the upper left.
+Show only the character on a genuinely transparent background with real alpha, in a square 1024 by 1024 PNG. Omit accessories other than the headband. No ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, or sweat.
+
+Reference image: Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: codex exec (Codex CLI 0.171.0-alpha.13.2, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)

@@ -16,7 +16,7 @@ struct GoalsSection: View {
                     .font(.subheadline)
             }
             if progresses.isEmpty {
-                Card {
+                Panel {
                     Text("Noch keine Ziele").font(.subheadline.weight(.semibold))
                     Text("Zum Beispiel 15.000 km Radfahren pro Jahr, 3× Yoga pro Woche oder 30 min Tageslicht am Tag.")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -60,7 +60,7 @@ struct GoalCard: View {
     let progress: GoalProgress
 
     var body: some View {
-        Card {
+        Panel {
             HStack(alignment: .firstTextBaseline) {
                 Text(progress.goal.title).font(.subheadline.weight(.semibold))
                 Spacer()

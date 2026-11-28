@@ -51,13 +51,14 @@ struct SettingsView: View {
                     LabeledContent("iCloud", value: settings.deviceRole == .source ? "Datenquelle" : "Empfänger")
                 }
                 NavigationLink { SyncSettingsView() } label: {
-                    LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : (model.lastSync.map(Format.relative) ?? "–"))
+                    LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : !model.syncFailures.isEmpty ? "mit Problemen" : (model.lastSync.map(Format.relative) ?? "–"))
                 }
             }
 
             TrainingExportSection()
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Einstellungen")
         .appliesMetricsChanges()
     }
@@ -125,6 +126,7 @@ struct ProfileSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Profil")
         .appliesMetricsChanges()
     }
@@ -152,6 +154,7 @@ struct HealthSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Apple Health")
     }
 }
@@ -184,6 +187,7 @@ struct OuraSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Oura")
         .onAppear { clientSecret = model.settings.ouraClientSecret }
         .confirmationDialog("Oura trennen?", isPresented: $confirmDisconnect) {
@@ -207,6 +211,7 @@ struct PrioritySettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Quellen-Priorität")
         .appliesMetricsChanges()
     }
@@ -236,7 +241,25 @@ struct CloudSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("iCloud")
+    }
+}
+
+/// One source that failed in the background: what happened, what to do, and the raw text one tap away.
+private struct SyncFailureRow: View {
+    let source: String
+    let problem: Problem
+
+    var body: some View {
+        let text = Narrative.problem(problem.kind)
+        VStack(alignment: .leading, spacing: 6) {
+            Label { Text(Narrative.sourceName(source)) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.harmText) }
+                .font(.subheadline.weight(.semibold))
+            Text("\(text.title) \(text.advice)").font(.subheadline).foregroundStyle(.secondary)
+            ProblemDetails(problem: problem)
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -257,7 +280,7 @@ struct SyncSettingsView: View {
                     LabeledContent("Historie", value: historyText)
                 }
                 ForEach(model.syncFailures.sorted { $0.key < $1.key }, id: \.key) { failure in
-                    LabeledContent(failure.key, value: failure.value).foregroundStyle(.red)
+                    SyncFailureRow(source: failure.key, problem: failure.value)
                 }
             } footer: {
                 if model.settings.deviceRole == .source {
@@ -268,6 +291,7 @@ struct SyncSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Synchronisierung")
     }
 
@@ -319,7 +343,7 @@ struct OptionRow<Trailing: View>: View {
         Button(action: select) {
             HStack(spacing: 12) {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(isSelected ? Color.brand : Color.secondary)
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(.primary)
@@ -350,6 +374,7 @@ private struct PriorityList: View {
                 }
                 .onMove { order.move(fromOffsets: $0, toOffset: $1) }
             }
+            .groupedOnPage()
             .navigationTitle(title)
             #if os(iOS)
             .environment(\.editMode, .constant(.active))

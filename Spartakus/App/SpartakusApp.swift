@@ -14,11 +14,13 @@ struct SpartakusApp: App {
     @State private var model: AppModel
 
     init() {
-        let container = Self.makeContainer()
+        let demo = DemoMode.data
+        let container = demo == nil ? Self.makeContainer() : DemoMode.container()
         self.container = container
-        let model = AppModel(container: container)
+        let model = demo.map { AppModel(container: container, settings: .demo($0), demo: $0) } ?? AppModel(container: container)
         _model = State(initialValue: model)
         PushRouter.model = model
+        Brand.applyAppearance()
         // Background launches (HealthKit delivery, background tasks) may never show a window, so the
         // handlers are registered here and not in the view's task.
         BackgroundScheduler.register(model: model)
@@ -33,11 +35,14 @@ struct SpartakusApp: App {
         }
         .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { BackgroundScheduler.schedule(historyPending: model.history != .complete) }
+            if phase == .background, !DemoMode.isActive { BackgroundScheduler.schedule(historyPending: model.history != .complete) }
         }
         #if os(macOS)
         Settings {
             NavigationStack { SettingsView() }
+                .fontDesign(.rounded)
+                .tint(.brand)
+                .showsProblems(of: model, in: .settings)
                 .environment(model)
                 .modelContainer(container)
                 .frame(minWidth: 520, minHeight: 560)

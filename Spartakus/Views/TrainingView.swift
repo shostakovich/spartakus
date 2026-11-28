@@ -38,6 +38,7 @@ struct TrainingView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .onPage()
         .navigationTitle("Training")
         .toolbar {
             ToolbarItem { filterMenu }
@@ -98,15 +99,7 @@ struct TrainingView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(TrainingMeasure.allCases, id: \.self) { item in
-                    Button { measure = item } label: {
-                        Text(item.label)
-                            .font(.subheadline)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .foregroundStyle(item == measure ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-                            .background(item == measure ? AnyShapeStyle(.primary) : AnyShapeStyle(.quaternary), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
+                    TagChip(title: item.label, isOn: item == measure) { measure = item }
                 }
             }
         }
@@ -116,7 +109,7 @@ struct TrainingView: View {
 
     private func cumulativeChart(_ comparison: TrainingComparison) -> some View {
         let previousLabel = period.previousLabel
-        return Card {
+        return Panel {
             Text("Aufsummiert bis \(Format.date(model.today, year: false))").font(.headline)
             Text(totalText(comparison.total(measure), measure: measure)).font(.subheadline).foregroundStyle(.secondary)
             Chart {
@@ -143,7 +136,7 @@ struct TrainingView: View {
 
     private func barChart(_ comparison: TrainingComparison) -> some View {
         let legend = barLegend(comparison)
-        return Card {
+        return Panel {
             Chart {
                 ForEach(comparison.bars) { bar in
                     if let previous = bar.previous, let previousLabel = period.previousLabel {
@@ -236,7 +229,7 @@ struct TrainingView: View {
 
     private var trainingLoadCard: some View {
         NavigationLink(value: TrainingLoadRoute()) {
-            Card {
+            Panel {
                 HStack {
                     Text("Trainingsbelastung").font(.headline)
                     Spacer()
@@ -289,7 +282,7 @@ private struct TrainingRow: View {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(12)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.tile, style: .continuous))
         .contentShape(Rectangle())
     }
 

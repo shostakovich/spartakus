@@ -1,0 +1,14 @@
+Tool: image_gen.imagegen
+Model: built-in image generation model (model ID not exposed by the tool)
+Date: 2026-11-28
+
+Create exactly one square transparent PNG of the same plush toy hedgehog in a new pose. Image 1 (character.png) is the authoritative reference for his face, proportions, colors, and fabric. Image 2 (reference.png) is a supporting reference for the character only. Match the soft matte beige plush with short visible fibers, thick knitted maroon spines, dark oval nose, and small closed smile. The eyes are exactly two plain black beads with one small white highlight each. No whites of the eyes, pupils, or eyebrows. Preserve the terry-cloth headband with teal on top, cream in the middle, and raspberry below, and the matching striped wristbands and leg warmers.
+
+He sits cross-legged with his left forearm (viewer’s right) raised in front of his chest as if reading a watch. Tilt his head down toward the striped wristband on that arm with a curious expression. The wristband itself is what he is looking at. Do not add a watch. Drape the small lavender terry towel over his right shoulder (viewer’s left).
+
+Show the whole figure from the front at his eye level, centered and about 85 percent of the frame height, with soft even studio light from the upper left. Show only the character and the named accessories on a genuinely transparent background with a real alpha channel. No ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, sweat drops, or sparkles.
+
+Reference images: design/igel/masters/igel-proud.png and Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: design/igel/tools/run-poses.sh (codex exec, Codex CLI 0.171.0-alpha.13.2, session model gpt-6.2-sol, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)
+Second take: the first one gave him white eyes with pupils.

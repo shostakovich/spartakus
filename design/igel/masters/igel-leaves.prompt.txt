@@ -1,0 +1,13 @@
+Tool: image_gen.imagegen (built-in)
+Model: managed image generation model (exact model identifier not exposed by the tool)
+Date: 2026-11-28
+
+Use case: product-mockup. Generate one square, isolated studio image of the same plush hedgehog in a new pose. Image 1 (character.png) is the authoritative reference for the character's face, proportions, colors, and fabrics. Image 2 (reference.png) is a supplemental character reference only.
+
+The hedgehog peeks calmly out from under a small heap of a few oak and beech leaves in muted autumn browns and oranges. Show only his head with its spines and headband, and both front paws peeking over the leaves. Keep his body, legs, leg warmers, and lavender towel concealed under the leaves. If the wrists are visible, keep the matching stripes. Match the soft matte beige plush with short visible fibres, thick knitted maroon spines, two black bead eyes each with a single white highlight, dark oval nose, and small closed smile. The terry headband has teal on top, cream in the middle, and raspberry below.
+
+Frame the complete visible silhouette and leaf heap together, centered and about 85 percent of the square frame height. View straight on at his eye level. Use soft even studio light from the upper left. The only visible elements are the character and the autumn leaves. The surrounding canvas must be genuinely transparent with a real alpha channel. No green leaves, berries, ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, sweat drops, or sparkles.
+
+Reference images: design/igel/masters/igel-proud.png and Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: design/igel/tools/run-poses.sh (codex exec, Codex CLI 0.171.0-alpha.13.2, session model gpt-6.2-sol, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)

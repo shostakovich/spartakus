@@ -71,6 +71,7 @@ struct MedicationSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle("Medikation")
         .appliesMetricsChanges()
         .sheet(item: $draft) { draft in
@@ -195,6 +196,7 @@ struct PhaseEditorView: View {
             }
         }
         .formStyle(.grouped)
+        .groupedOnPage()
         .navigationTitle(isNew ? "Neue Phase" : phase.kind.label)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

@@ -30,11 +30,12 @@ struct TrainingLoadView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Trainingsbelastung")
+        .onPage()
+        .navigationTitle("Training")
     }
 
     private var chart: some View {
-        Card {
+        Panel(spacing: 8) {
             Text("Tages-Strain & Fitness").font(.headline)
             Chart {
                 ForEach(points, id: \.day) { point in
@@ -63,24 +64,24 @@ struct TrainingLoadView: View {
 
     private func loadCards(_ point: TrainingLoadPoint) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-            MetricTile(title: "Fitness (CTL)", value: "\(Int(point.ctl.rounded()))", detail: "42-Tage-Schnitt", color: .green)
-            MetricTile(title: "Ermüdung (ATL)", value: "\(Int(point.atl.rounded()))", detail: "7-Tage-Schnitt", color: .orange)
-            MetricTile(title: "Form (TSB)", value: Format.signed(point.tsb, digits: 0),
-                       detail: point.tsb >= 0 ? "Erholt" : "Ermüdet", color: point.tsb >= -10 ? .green : (point.tsb >= -30 ? .yellow : .red))
+            MetricTile(title: "Fitness (CTL)", value: "\(Int(point.ctl.rounded()))", detail: "42-Tage-Schnitt", dot: .green)
+            MetricTile(title: "Ermüdung (ATL)", value: "\(Int(point.atl.rounded()))", detail: "7-Tage-Schnitt", dot: .orange)
+            MetricTile(title: "Form (TSB)", value: Format.minus(Format.signed(point.tsb, digits: 0)),
+                       detail: point.tsb >= 0 ? "Erholt" : "Ermüdet", dot: point.tsb >= -10 ? .green : (point.tsb >= -30 ? .yellow : .red))
         }
     }
 
     private func acwrCard(_ point: TrainingLoadPoint) -> some View {
-        Card {
+        Panel(spacing: 8) {
             HStack {
                 Text("Akut/Chronisch (ACWR)").font(.headline)
                 Spacer()
-                if let ratio = point.acwr, let band = point.acwrBand {
-                    Text(ratio.formatted(.number.precision(.fractionLength(2)))).font(.title3.bold().monospacedDigit()).foregroundStyle(Color.acwr(band))
+                if let ratio = point.acwr {
+                    Text(ratio.formatted(.number.precision(.fractionLength(2)))).font(.title3.bold()).fontDesign(.rounded).monospacedDigit()
                 }
             }
             if let band = point.acwrBand {
-                Text(band.label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.acwr(band))
+                LegendDot(color: .acwr(band), text: band.label).font(.subheadline.weight(.semibold))
                 Text(acwrHint(band)).font(.subheadline).foregroundStyle(.secondary)
             } else {
                 Text("Noch zu wenig Verlauf (mind. 3 Wochen).").foregroundStyle(.secondary)
@@ -99,7 +100,7 @@ struct TrainingLoadView: View {
     }
 
     private func weeklyCard(_ goal: WeeklyLoadGoal) -> some View {
-        Card {
+        Panel(spacing: 8) {
             HStack {
                 Text("Belastungsziel").font(.headline)
                 Spacer()

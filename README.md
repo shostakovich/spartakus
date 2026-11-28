@@ -46,6 +46,36 @@ login keychain.
 If `xcode-select` points at the Command Line Tools, prefix with
 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` (or run `sudo xcode-select -s /Applications/Xcode.app`).
 
+## Demo data
+
+The simulator has no Apple Health, and CloudKit day packages don't reach it. Launched with `--demo`, the app
+shows invented data instead: fourteen months of nights, three months of heart rate and workouts, a journal and
+a running beta-blocker phase (`DemoData` in `StrainCore`). The same moment always gives the same data.
+
+```sh
+xcrun simctl launch --terminate-running-process booted de.rocu.spartakus --demo   # iPhone or iPad simulator
+open -n /Applications/Spartakus.app --args --demo                                # Mac
+```
+
+The Mac app must be a build that knows the flag (`./scripts/install-mac.sh`); an older one ignores it and starts
+on the real data.
+
+In Xcode: *Product* → *Scheme* → *Edit Scheme…* → *Run* → *Arguments* → `--demo`.
+
+Two more arguments work together with `--demo`:
+
+- `--empty` starts the app as on its first day, with nothing to import.
+- `--calibrating` lets the beta-blocker phase start two days ago, so Heute shows a baseline that is still forming.
+- `--problem <kind>` raises a failed action of that kind after the start and lists it under Synchronisierung:
+  `offline`, `icloud-account`, `icloud`, `health-access`, `health`, `oura-setup`, `oura-reconnect`, `oura-denied`,
+  `oura`, `newer`, `unknown`. With `--in-settings` the message belongs to the settings (on the Mac their window).
+- `--igel <moment>` shows one moment of the Fitness-Igel on Heute, whatever the demo day says: `warmup`,
+  `welcome`, `waiting`, `measure`, `bedtime`, `late`, `enough`, `leaves`, `proud`, `rest`, `half`, `night`, `ready`.
+
+Demo data lives in a store in memory and in settings that start empty on every launch. In this mode the app
+creates no HealthKit, Oura, CloudKit or iCloud key-value object and leaves the Keychain alone, so nothing invented
+can reach the real data or other devices. An unsigned build runs too.
+
 ## Oura app registration
 
 Personal access tokens are gone, so the app uses OAuth2.
@@ -328,8 +358,8 @@ HRV (most common metric only), resting HR, minutes asleep and the clock time of 
 tags count only on saved days (a tag not picked = no; custom tags only on days saved after they were created),
 auto tags on every day that has the data to judge them (a turned-off auto tag counts as no). Mean with − mean
 without plus a Welch interval (t quantile by Cornish–Fisher), at least 5 days in each group. "Eindeutig" when the
-interval excludes 0, else "Noch unsicher"; below 5 days "Zu wenige Tage". The "Alkoholpause · 14 Tage" experiment
-is a stub.
+interval excludes 0, else "Noch unsicher"; below 5 days "Zu wenige Tage". A guided pause from a tag ("Alkoholpause ·
+14 Tage") is an idea, not built: what counts as a pause day and what the comparison shows are not decided.
 
 **Medication phases** (`Medication.swift`, settings *Ich → Medikation*). Beta blockers lower resting and
 max HR, so the formula max HR is too high and a change of medication shifts resting HR by several bpm. Phases
@@ -412,5 +442,4 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
 - The journal analysis is a correlation of the morning after; it says nothing about causes, and with few days the
   intervals are wide. Day strain and Tiefpunkt only exist from the first all-day heart rate on; older days only
   have the effort of their trainings.
-- Not drawn yet: empty and first-run states of the journal, sync errors, a widget for the bedtime. The
-  experiment button only remembers that it was tapped.
+- Not drawn yet: empty and first-run states of the journal, a widget for the bedtime.

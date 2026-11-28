@@ -34,6 +34,7 @@ struct SleepDetailView: View {
             RadialGradient(colors: [Color(light: 0xE6DEFF, dark: 0x1E1638), .clear], center: .top, startRadius: 0, endRadius: 460)
                 .frame(height: 420).ignoresSafeArea().allowsHitTesting(false)
         }
+        .onPage()
         .navigationTitle("Schlaf")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -50,9 +51,8 @@ struct SleepDetailView: View {
 
     private func header(_ dashboard: Dashboard, _ sleep: SleepSummary) -> some View {
         VStack(spacing: 6) {
-            Text("Nacht auf \(Format.mediumDate(dashboard.day))".uppercased())
-                .font(.footnote.weight(.semibold)).tracking(0.5).foregroundStyle(.secondary)
-            MetricRing(progress: (sleep.performance ?? 0) / 100, colors: [.sleepLight, .sleepDeep], track: Color.sleep.opacity(0.16),
+            Text("Nacht auf \(Format.mediumDate(dashboard.day))").font(.subheadline).foregroundStyle(.secondary)
+            MetricRing(progress: (sleep.performance ?? 0) / 100, color: .sleep, track: Color.sleep.opacity(0.16),
                        size: 196, lineWidth: 18) {
                 VStack(spacing: 2) {
                     Text(sleep.totalSleptHours.map { Format.hm($0) } ?? "–")
@@ -70,6 +70,8 @@ struct SleepDetailView: View {
                             .padding(.top, 6)
                     }
                 }
+                // Inside a ring of fixed size the text cannot grow with the text size.
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
             .padding(.top, 6)
         }
@@ -93,7 +95,7 @@ struct SleepDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
-        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.tile, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
@@ -111,16 +113,16 @@ struct SleepDetailView: View {
                 let fraction = min(1, slept / max(0.1, need.totalHours))
                 let width = proxy.size.width
                 ZStack(alignment: .topLeading) {
-                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26)
-                    VStack(spacing: 0) {
-                        Text("geschlafen \(Format.hm(slept))")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
-                            .fixedSize()
-                        Rectangle().fill(Color.primary).frame(width: 2, height: 34)
-                    }
-                    .alignmentGuide(.leading) { $0.width / 2 - width * fraction }
+                    NeedBar(need: need, height: 26, gradient: true).padding(.top, 26).frame(width: width)
+                    Text("geschlafen \(Format.hm(slept))")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.fill, in: RoundedRectangle(cornerRadius: 7))
+                        .fixedSize()
+                        .alignmentGuide(.leading) { $0.width / 2 - min(max($0.width / 2, width * fraction), width - $0.width / 2) }
+                    Rectangle().fill(Color.primary).frame(width: 2, height: 34)
+                        .padding(.top, 22)
+                        .alignmentGuide(.leading) { _ in 1 - min(max(1, width * fraction), width - 1) }
                 }
             }
             .frame(height: 56)
@@ -156,7 +158,7 @@ struct SleepDetailView: View {
             PanelHeader(title: "Schlafschuld", detail: "14 Nächte")
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(Format.hm(sleep.debtHours)) h")
-                    .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                    .heroNumber(34)
                     .foregroundStyle(sleep.debtHours >= 5.0 / 60 ? Color.harmText : Color.primary)
                 Text(Narrative.debtPlan(sleep)).font(.subheadline).foregroundStyle(.secondary)
             }
@@ -213,7 +215,7 @@ struct SleepDetailView: View {
         Panel {
             PanelHeader(title: "Tiefpunkt-Timing", detail: "Puls in der Nacht")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(Int(nadir.bpm.rounded())) bpm").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                Text("\(Int(nadir.bpm.rounded())) bpm").heroNumber(34)
                 Text("\(nadir.isLate ? "erst " : "")um \(Format.clock(nadir.time))").font(.subheadline).foregroundStyle(.secondary)
                 Text(nadir.isLate ? "spät" : "früh")
                     .font(.footnote.weight(.semibold))
@@ -275,7 +277,7 @@ struct SleepDetailView: View {
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
-            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(Color.cardFill, in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -525,6 +527,7 @@ struct SleepExplanationView: View {
                     Text("Der Schlaf-Anteil der Recovery vergleicht mit dem Bedarf genau dieser Nacht, deshalb können sich frühere Werte nachträglich ändern.")
                 }
             }
+            .groupedOnPage()
             .navigationTitle("So wird gerechnet")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

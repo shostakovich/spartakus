@@ -1,0 +1,9 @@
+Tool: image_gen.imagegen (built-in, edit mode)
+Model: built-in ImageGen (model ID not exposed by the tool)
+Date: 2026-11-28
+
+Edit reference.png. Isolate the existing plush hedgehog as a faithful cutout. Preserve his exact cross-legged pose and flexed right arm, face and expression, proportions, colors, fabric texture, striped headband, both striped wristbands and leg warmers, and lavender towel over his shoulder. Remove the entire purple gradient background, neon ring, heartbeat line, crescent moon, rounded-square frame and ground shadow. Restore only the obscured spine edges with matching knitted maroon tufts. Remove colored neon spill and rim light, leaving soft even studio light from the upper left. Center the complete figure in a square canvas, about 85 percent of the canvas height, with clear margins on every side. Everything outside the figure, including the opening in the hand, must be genuinely transparent with a real alpha channel. No ground shadow, glow, text, or border.
+
+Reference image: Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png (edited: background removed)
+Called through: codex exec (Codex CLI 0.171.0-alpha.13.2, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)
