@@ -123,12 +123,17 @@ struct JournalInsightsView: View {
     // MARK: Pieces
 
     private func subtitle(_ insights: JournalInsights) -> some View {
-        HStack(spacing: 4) {
-            Text("\(insights.journalDays) Journal-Tage · Tags mit")
-            DataBadge()
-            if let first = insights.firstAutoTagDay { Text("seit \(String(first.year))") }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("\(insights.journalDays) Journal-Tage")
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("Tags mit")
+                DataBadge()
+                Text("erkennt Spartakus selbst\(insights.firstAutoTagDay.map { ", seit \(String($0.year))" } ?? "").")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .font(.subheadline).foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var metricPicker: some View {
@@ -168,7 +173,7 @@ struct JournalInsightsView: View {
                     Text("Größter Zusammenhang").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     (Text("\(Narrative.tagName(impact.tag, journal: model.journal)): ")
                         + Text(Format.signedInt(difference)).foregroundStyle(Color.effectText(difference)).fontDesign(.rounded)
-                        + Text(" Recovery-Punkte")).font(.headline)
+                        + Text(" Recovery\u{2011}Punkte")).font(.headline)
                     Text("an \(impact.withCount) Tagen, verglichen mit \(impact.withoutCount) ohne").font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -224,13 +229,24 @@ struct JournalInsightsView: View {
 
     private func row(_ impact: TagImpact, insights: JournalInsights) -> some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Narrative.tagName(impact.tag, journal: model.journal)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 5) {
-                    if impact.tag.isAuto { DataBadge() }
-                    Text("\(impact.withCount) mit · \(impact.withoutCount) ohne")
+            // The name wins: the badge sits beside it while there is room, otherwise in front of the counts.
+            let name = Text(Narrative.tagName(impact.tag, journal: model.journal)).font(.subheadline.weight(.semibold))
+            let counts = Text("\(impact.withCount) mit · \(impact.withoutCount) ohne")
+            ViewThatFits(in: .horizontal) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        name.fixedSize()
+                        if impact.tag.isAuto { DataBadge() }
+                    }
+                    counts.font(.caption).foregroundStyle(.secondary).fixedSize()
                 }
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    name.lineLimit(1)
+                    HStack(spacing: 5) {
+                        if impact.tag.isAuto { DataBadge() }
+                        counts.font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ImpactWhisker(impact: impact, span: axisSpan, higherIsBetter: metric.higherIsBetter).frame(width: 128, height: 62)

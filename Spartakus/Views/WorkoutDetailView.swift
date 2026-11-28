@@ -52,21 +52,9 @@ struct WorkoutDetailView: View {
     private func lead(_ detail: WorkoutDetail) -> some View {
         let training = detail.summary.training
         return Panel(spacing: 6) {
-            let effort = Text("Anstrengung \(Int(training.effort.rounded()))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(Format.strain(training.strain)).heroNumber(34)
-                    Text("Strain").font(.headline).foregroundStyle(.secondary)
-                    Spacer(minLength: 12)
-                    effort.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(Format.strain(training.strain)).heroNumber(34)
-                        Text("Strain").font(.headline).foregroundStyle(.secondary)
-                    }
-                    effort
-                }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(Format.strain(training.strain)).heroNumber(34)
+                Text("Strain").font(.headline).foregroundStyle(.secondary)
             }
             Text(zoneSentence(detail)).font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -91,7 +79,7 @@ struct WorkoutDetailView: View {
             MetricTile(title: "Dauer", value: Format.duration(training.duration),
                        detail: training.activeDuration.map { "aktiv laut \($0.source.label)" } ?? "Start bis Ende")
             MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                       detail: training.maxHeartRate.map { "Max \(Int($0.rounded())) bpm" })
+                       detail: training.maxHeartRate.map { "Spitze \(Int($0.rounded())) bpm" })
             if let distance = training.distanceMeters {
                 MetricTile(title: "Distanz", value: (distance.value / 1000).formatted(.number.precision(.fractionLength(1))) + " km",
                            detail: distance.source.label)
@@ -105,7 +93,7 @@ struct WorkoutDetailView: View {
     /// Heart rate over the zones it ran through, and the time in each zone under it: one card, one palette.
     private func heartRate(_ detail: WorkoutDetail) -> some View {
         Panel(spacing: 10) {
-            PanelHeader(title: "Herzfrequenz", detail: "Max-HF \(Int(detail.zones.maxHeartRate.rounded()))")
+            PanelHeader(title: "Herzfrequenz", detail: "Zonen bis \(Int(detail.zones.maxHeartRate.rounded())) bpm")
             if detail.heartRate.isEmpty {
                 Text("Keine Herzfrequenzdaten im Workout-Zeitraum.").foregroundStyle(.secondary)
             } else {
@@ -119,6 +107,11 @@ struct WorkoutDetailView: View {
             }
             Divider().padding(.vertical, 2)
             zoneRows(detail)
+            if !detail.heartRate.isEmpty {
+                Text("Aus Zeit und Puls in den Zonen ergibt sich die Anstrengung \(Int(detail.summary.training.effort.rounded())), das sind \(Format.strain(detail.summary.training.strain)) Strain.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

@@ -10,7 +10,7 @@ struct SettingsView: View {
         Form {
             Section {
                 NavigationLink { ProfileSettingsView() } label: {
-                    LabeledContent("Profil", value: "\(profile.age) · \(profile.sex.shortLabel) · \(profile.sleepNeedHours.formatted()) h")
+                    LabeledContent("Profil", value: (["\(profile.age) Jahre"] + (profile.sex == .unspecified ? [] : [profile.sex.shortLabel]) + ["\(profile.sleepNeedHours.formatted()) h Schlaf"]).joined(separator: " · "))
                 }
                 NavigationLink { HeartRateSettingsView() } label: {
                     LabeledContent("Herzfrequenz", value: "Max-HF \(Int(model.heartRateProfile.maxHeartRate.value.rounded()))")
