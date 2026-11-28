@@ -95,6 +95,7 @@ actor DataStore: ModelActor, CanonicalStore {
             for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate {
                 sources.contains($0.sourceRaw) && $0.start >= start && $0.start < end
             })) where !keep.contains(record.key) {
+                LocalDate(isoString: record.day).map { _ = touched.insert($0) }
                 modelContext.delete(record)
             }
         case .daylight:
@@ -129,6 +130,7 @@ actor DataStore: ModelActor, CanonicalStore {
             modelContext.delete(record)
         }
         for record in try modelContext.fetch(FetchDescriptor<MindfulRecord>(predicate: #Predicate { keys.contains($0.key) })) {
+            LocalDate(isoString: record.day).map { _ = touched.insert($0) }
             modelContext.delete(record)
         }
         for record in try modelContext.fetch(FetchDescriptor<DaylightRecord>(predicate: #Predicate { keys.contains($0.key) })) {
