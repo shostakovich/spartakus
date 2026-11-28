@@ -1,6 +1,6 @@
 igel-welcome|Standing upright, right paw raised in a friendly wave, the towel over his right shoulder.
 igel-warmup|Standing, leaning to one side in a gentle stretch with one paw over his head, the towel over his right shoulder. Relaxed and cheerful, not straining.
-igel-measure|Sitting, looking down at the striped wristband on his left wrist as if it were a watch, curious, the towel over his right shoulder.
+igel-measure|Sitting cross-legged, his left forearm raised in front of his chest like someone reading a watch, his head tilted down towards the striped wristband on that arm, curious, the towel over his right shoulder. His eyes stay exactly as in character.png: plain black bead eyes with one small white highlight each, no white of the eye, no pupils, no eyebrows.
 igel-rest|Lying on his back on the lavender towel, both paws behind his head, eyes closed, content and relaxed.
 igel-sleep|Curled up asleep on his side, the striped headband slipped down over his eyes like a sleep mask, the lavender towel over him as a blanket. Peaceful.
 igel-leaves|Peeking out from under a small heap of autumn leaves, only his head with the headband and his two front paws showing. A few oak and beech leaves in dull brown and orange, no green leaves, no berries. He looks calm and cosy.

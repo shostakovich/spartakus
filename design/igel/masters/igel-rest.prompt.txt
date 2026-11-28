@@ -1,0 +1,13 @@
+Tool: image_gen.imagegen (built-in)
+Model: built-in image generation model (identifier not exposed by the tool)
+Date: 2026-11-28
+
+Generate one square image of the plush hedgehog in a new pose. Image 1 (character.png) is the authoritative character sheet. Image 2 (reference.png) is the source app icon and a secondary reference for the toy only. Match the character sheet's face, proportions, colours and fabric. Keep the beige body, soft matte fabric with short visible fibres, thick knitted maroon spines, dark oval nose and small closed smile. His black bead eyes are closed in this pose. Preserve the terry-cloth headband with teal on top, cream in the middle and raspberry below, plus the matching striped wristbands and leg warmers.
+
+He is lying on his back on his small lavender terry towel, with both paws behind his head, eyes closed, content and relaxed. Show the whole toy and towel, centred, with the figure filling about 85 percent of the frame height. View from the front at his eye level. Use soft even studio light from the upper left.
+
+Show only the character and towel. Use a genuinely transparent background with a real alpha channel. No ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, sweat drops or sparkles.
+
+Reference images: design/igel/masters/igel-proud.png and Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: design/igel/tools/run-poses.sh (codex exec, Codex CLI 0.171.0-alpha.13.2, session model gpt-6.2-sol, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)

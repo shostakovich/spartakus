@@ -1,0 +1,15 @@
+Tool: image_gen.imagegen (built-in)
+Model: Backend model name is not exposed by the built-in tool
+Date: 2026-11-28
+
+Create a single square image of the same plush toy hedgehog in a new pose. Image 1 (character.png) is the definitive character sheet. Match its face, proportions, colours and fabric closely. Image 2 (reference.png) shows the same toy in its app icon and is a secondary character reference only.
+
+The toy has soft matte fabric with short visible fibres, a beige body, thick knitted maroon spines, two black bead eyes with one white highlight each, a dark oval nose and a small closed smile. Preserve the terry-cloth headband with teal on top, cream in the middle and raspberry below, the matching striped wristbands and leg warmers, and the small lavender terry towel.
+
+Pose him standing upright with his right paw (viewer’s left) raised in a friendly wave. Drape the towel over his right shoulder (viewer’s left). Show the full figure centred, about 85 percent of the square frame height, from the front at his eye level. Use soft, even studio light from the upper left.
+
+Show only the character and the named attire and towel. Use a genuinely transparent background with a real alpha channel, including around the visible fabric fibres. No ground shadow, glow, neon ring, heartbeat line, moon, background elements, text, border, motion lines, sweat drops or sparkles.
+
+Reference images: design/igel/masters/igel-proud.png and Spartakus/Assets.xcassets/AppIcon.appiconset/icon-ios-1024.png
+Called through: design/igel/tools/run-poses.sh (codex exec, Codex CLI 0.171.0-alpha.13.2, session model gpt-6.2-sol, ChatGPT sign-in)
+Post-processing: design/igel/tools/finish.swift on the generated 1254 x 1254 px file (figure made fully opaque, haze cleared, scaled to 1024 x 1024 px)

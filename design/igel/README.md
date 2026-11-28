@@ -101,26 +101,17 @@ codex exec -C <folder> --skip-git-repo-check -s workspace-write -i <folder>/refe
 ```
 
 - `< /dev/null` is needed: without it `codex exec` waits for more input on stdin and never starts.
-- The image tool exists only in some sessions. On 2026-11-28 sessions that Codex started with `gpt-6.2-sol` had
-  it; a few minutes later Codex offered the account only `gpt-6-luna` and `gpt-5.6-terra`, and neither had it.
-  The header of the run names the model; a run without the tool answers that it is unavailable and writes no file.
+- The image tool needs a paid ChatGPT plan. Without one Codex starts sessions on a smaller model (`gpt-6-luna`
+  instead of `gpt-6.2-sol` on 2026-11-28) that has no image tool; such a run answers that the tool is unavailable
+  and writes no file. The header of a run names its model.
 - Attach `masters/igel-proud.png` next to the app icon as a second reference (`-i` twice), so that every pose is
   drawn from the same cut-out figure.
 - `tools/run-poses.sh <work folder>` does all of this for the poses in `tools/poses.txt`, one after another. It
   asks Codex first whether the image tool is there and stops if it is not.
 
-Made so far: `igel-bust` and `igel-proud`. The seven poses in `tools/poses.txt` are still to be made; `igel-proud`
-fills about 94 % of the frame height, so check the scale of the others against it.
-- Ask Codex to copy the generated file into the folder unchanged. It arrives at 1254 × 1254 px with the figure at
-  about 99 % opacity and a faint haze in the empty area.
-- `tools/finish.swift` makes the figure fully opaque, clears the haze and scales to 1024 px (or to the size given
-  as the third argument, for the image sets). `tools/check.swift` prints how much of the picture is clear and
-  writes it side by side on `#FAF4E8` and on black.
-
-```bash
-swiftc -O design/igel/tools/finish.swift -o /tmp/igel-finish && /tmp/igel-finish raw.png design/igel/masters/igel-proud.png
-swiftc -O design/igel/tools/check.swift -o /tmp/igel-check && /tmp/igel-check design/igel/masters/igel-proud.png /tmp/check.png
-```
+All nine pictures are in `masters/` (made on 2026-11-28). They share one scale: each figure fills about 95 % of
+the frame, more than the 85 % asked for above, so leave room around a picture where it is placed. `igel-rest` is
+seen from above, because he lies on his back.
 
 ## Delivery
 
