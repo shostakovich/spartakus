@@ -144,6 +144,16 @@ struct DemoDataTests {
         #expect(early.dashboard.recovery.score != nil)
     }
 
+    @Test(arguments: 0..<7) func everyWeekdayHasAFilledHeuteAtMidday(daysAhead: Int) {
+        let midday = Fixtures.date("2026-11-29T12:30:00+01:00").addingTimeInterval(Double(daysAhead) * 86_400)
+        let dashboard = DemoPipeline(now: midday).dashboard
+
+        #expect(dashboard.recovery.score != nil)
+        #expect(dashboard.sleep?.bedtime != nil)
+        #expect(!dashboard.workouts.isEmpty)
+        #expect(dashboard.strain.strain > 4)
+    }
+
     @Test func theImporterDeliversTheDataOnce() async throws {
         let importer = DemoImporter(data: pipeline.data)
 

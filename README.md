@@ -57,6 +57,9 @@ xcrun simctl launch --terminate-running-process booted de.rocu.spartakus --demo 
 open -n /Applications/Spartakus.app --args --demo                                # Mac
 ```
 
+The Mac app must be a build that knows the flag (`./scripts/install-mac.sh`); an older one ignores it and starts
+on the real data.
+
 In Xcode: *Product* → *Scheme* → *Edit Scheme…* → *Run* → *Arguments* → `--demo`.
 
 Demo data lives in a store in memory and in settings that start empty on every launch. In this mode the app
