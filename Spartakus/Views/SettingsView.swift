@@ -54,6 +54,8 @@ struct SettingsView: View {
                     LabeledContent("Synchronisierung", value: model.isSyncing ? "läuft …" : (model.lastSync.map(Format.relative) ?? "–"))
                 }
             }
+
+            TrainingExportSection()
         }
         .formStyle(.grouped)
         .navigationTitle("Einstellungen")

@@ -292,6 +292,11 @@ final class AppModel {
         await refreshJournal()
     }
 
+    /// Written only where the user saves it; the app sends it nowhere.
+    func trainingExport() async throws -> Data {
+        try await store.trainingExport()
+    }
+
     // MARK: Journal
 
     /// The journal day Heute asks about: the day before the selected one (its tags meet this morning's recovery).

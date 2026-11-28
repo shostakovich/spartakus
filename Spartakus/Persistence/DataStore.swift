@@ -212,6 +212,13 @@ actor DataStore: ModelActor, CanonicalStore {
             .compactMap(\.training)
     }
 
+    /// Every cached training with its members' raw values, as JSON.
+    func trainingExport() throws -> Data {
+        let trainings = try modelContext.fetch(FetchDescriptor<TrainingRecord>()).compactMap(\.training)
+        let recordings = try modelContext.fetch(FetchDescriptor<WorkoutRecord>()).compactMap(\.workout)
+        return try TrainingExport(trainings: trainings, recordings: recordings, exportedAt: .now, timeZone: timeZone).json()
+    }
+
     func activities(on day: LocalDate) throws -> [DailyActivity] {
         let key = day.description
         return try modelContext.fetch(FetchDescriptor<ActivityRecord>(predicate: #Predicate { $0.day == key })).compactMap(\.activity)
