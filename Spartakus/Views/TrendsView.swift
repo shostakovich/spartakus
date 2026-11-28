@@ -166,11 +166,11 @@ struct TrendsView: View {
         let estimateVO2 = model.currentPhase?.isBetaBlocker == true && model.settings.metrics.medication.markVO2MaxAsEstimate
         return TileGrid {
             MetricTile(title: "Puls beim Gehen", value: trends.recent[.walkingHeartRate].map { "\(Format.number($0)) bpm" } ?? "–",
-                       detail: "Robust, braucht kein Workout")
+                       detail: "Median der letzten 30 Tage")
             MetricTile(title: "Erholungspuls", value: trends.recent[.heartRateRecovery].map { "−\(Format.number($0)) bpm" } ?? "–",
-                       detail: "Abfall 1 min nach Belastung")
+                       detail: "Median der letzten 30 Tage")
             MetricTile(title: trends.hrvMetric == .sdnn ? "HRV (SDNN)" : "HRV", value: trends.recent[.hrv].map { "\(Format.number($0)) ms" } ?? "–",
-                       detail: "Nur im Monatsmittel lesbar")
+                       detail: "Median der letzten 30 Tage")
             MetricTile(title: estimateVO2 ? "VO₂max (Schätzung)" : "VO₂max",
                        value: trends.latestVO2Max.map { Format.number($0.value, digits: 1) } ?? "–",
                        detail: estimateVO2 ? "Unter Betablocker kein Fitnessmaß" : "Fitness-Schätzung der Uhr",
@@ -207,6 +207,15 @@ struct TrendsView: View {
                     position: fraction(value, in: scale), referencePosition: (schedule.isEmpty ? nil : reference).map { fraction($0, in: scale) }
                 )
                 if index < groups.count - 1 { Divider() }
+            }
+            if !groups.isEmpty {
+                HStack {
+                    Text("\(Format.number(scale.lowerBound, digits: metric.digits)) \(metric.unit)")
+                    Spacer()
+                    Text("\(Format.number(scale.upperBound, digits: metric.digits)) \(metric.unit)")
+                }
+                .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
+                .accessibilityHidden(true)
             }
             Text(schedule.isEmpty
                  ? "Ohne eingetragene Medikation vergleicht Spartakus Kalenderjahre. Gibt es Phasen, stehen hier die Phasen."
@@ -273,7 +282,12 @@ private struct ComparisonRow: View {
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.15)).frame(height: 4)
+                    // A dotted rule, not a track: the row is a reading, nothing to drag.
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: 8))
+                        path.addLine(to: CGPoint(x: proxy.size.width, y: 8))
+                    }
+                    .stroke(Color.secondary.opacity(0.45), style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [1, 4]))
                     if let referencePosition {
                         RoundedRectangle(cornerRadius: 1).fill(Color.primary.opacity(0.7))
                             .frame(width: 2, height: 16)
@@ -282,8 +296,8 @@ private struct ComparisonRow: View {
                     Circle()
                         .fill(hollow ? Color.cardFill : color)
                         .overlay(Circle().strokeBorder(color, lineWidth: hollow ? 3 : 0))
-                        .frame(width: 14, height: 14)
-                        .offset(x: position * proxy.size.width - 7)
+                        .frame(width: 12, height: 12)
+                        .offset(x: position * proxy.size.width - 6)
                 }
                 .frame(height: 16)
             }

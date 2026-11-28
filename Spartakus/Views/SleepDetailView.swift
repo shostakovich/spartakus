@@ -265,10 +265,11 @@ struct SleepDetailView: View {
         let sleepParts = score.contributors.filter { $0.contributor.group == .sleep }
         let points = Int(sleepParts.map(\.deduction).reduce(0, +).rounded())
         let share = sleepParts.map(\.weight).reduce(0, +)
-        let title = points >= 1 ? "Schlaf kostet \(points) Recovery-Punkte" : "Schlaf kostet die Recovery nichts"
+        let title = points >= 1 ? "Schlaf kostet \(points) Recovery\u{2011}Punkte" : "Schlaf kostet die Recovery nichts"
         return NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
             HStack(spacing: 12) {
-                Circle().fill(Color.recovery(score.zone)).frame(width: 10, height: 10)
+                // The dot says what sleep does to the score: it pulls it down, or it does not.
+                Circle().fill(points >= 1 ? Color.harm : Color.recovery(.green)).frame(width: 10, height: 10)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.headline)
                     Text("\(sleep.totalSleptHours.map { Format.hm($0) } ?? "–") statt \(Format.hm(sleep.need.totalHours)) h Bedarf · zählt \(Int((share * 100).rounded())) %")
@@ -286,14 +287,14 @@ struct SleepDetailView: View {
 
 // MARK: Charts
 
-/// Deficit per night as bars (down = too short) and the running debt as a line.
-/// The nights to label on a day axis: every one, or every third at accessibility sizes, counted back from the last
-/// so the last night always has its label.
-func nightLabels(_ nights: [Date], accessibility: Bool) -> [Date] {
+/// The nights that get a label: all, or every third at accessibility sizes counted back from the last, so the
+/// last night always has one. Every night keeps its axis value, so a centred label sits under its own bar.
+func labelledNights(_ nights: [Date], accessibility: Bool) -> Set<Date> {
     let step = accessibility ? 3 : 1
-    return nights.enumerated().filter { (nights.count - 1 - $0.offset) % step == 0 }.map(\.element)
+    return Set(nights.enumerated().filter { (nights.count - 1 - $0.offset) % step == 0 }.map(\.element))
 }
 
+/// Deficit per night as bars (down = too short) and the running debt as a line.
 struct DebtChart: View {
     let debt: [SleepDebtNight]
     var height: CGFloat = 150
@@ -338,9 +339,11 @@ struct DebtChart: View {
         }
         .chartXAxis {
             if showsAxes {
-                AxisMarks(values: nightLabels(debt.map(\.night.date), accessibility: typeSize.isAccessibilitySize)) { value in
-                    AxisValueLabel {
-                        if let date = value.as(Date.self) {
+                let nights = debt.map(\.night.date)
+                let labelled = labelledNights(nights, accessibility: typeSize.isAccessibilitySize)
+                AxisMarks(values: nights) { value in
+                    AxisValueLabel(centered: true) {
+                        if let date = value.as(Date.self), labelled.contains(date) {
                             let day = LocalDate(date, in: .current)
                             Text(Format.weekday(day, abbreviated: true)).fontWeight(day == debt.last?.night ? .bold : .regular)
                         }
@@ -394,9 +397,11 @@ struct RegularityChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: nightLabels(regularity.history.map(\.night.date), accessibility: typeSize.isAccessibilitySize)) { value in
-                AxisValueLabel {
-                    if let date = value.as(Date.self) {
+            let nights = regularity.history.map(\.night.date)
+            let labelled = labelledNights(nights, accessibility: typeSize.isAccessibilitySize)
+            AxisMarks(values: nights) { value in
+                AxisValueLabel(centered: true) {
+                    if let date = value.as(Date.self), labelled.contains(date) {
                         let day = LocalDate(date, in: .current)
                         Text(Format.weekday(day, abbreviated: true)).fontWeight(day == regularity.night ? .bold : .regular)
                     }

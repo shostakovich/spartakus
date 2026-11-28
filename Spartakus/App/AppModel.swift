@@ -41,6 +41,8 @@ final class AppModel {
     private(set) var trends: TrendSummary?
     /// Every cached training, oldest first; refreshed with the trends, and when the Training tab opens with none loaded.
     private(set) var trainings: [Training] = []
+    /// Which sports have a colour of their own, from all trainings: the same on Heute, in Training and in its charts.
+    private(set) var sportPalette = SportPalette(sports: [])
     private(set) var healthNeedsAuthorization = false
     private(set) var journal = Journal()
     private(set) var goals = GoalSet()
@@ -77,6 +79,8 @@ final class AppModel {
         if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
         await refreshJournal()
         await refreshGoals()
+        // The sport colours on Heute need the trainings before the first sync ends.
+        await refreshTrainings()
         await sync()
         if let invented = DemoMode.problem {
             problem = (invented, DemoMode.problemInSettings ? .settings : .main)
@@ -331,6 +335,7 @@ final class AppModel {
     func refreshTrainings() async {
         do {
             trainings = try await store.allTrainings()
+            sportPalette = SportPalette(trainings: trainings)
             await refreshDaylightGoals()
         } catch {
             note(error)

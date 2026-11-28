@@ -151,7 +151,8 @@ All colours live in `Theme.swift`, `Components.swift` and the asset `AccentColor
 
 - **Recovery**: system green, yellow and red by zone (from 70, from 60, below).
 - **Strain**: `#2F7BF6`. **Schlaf**: `#7B5CF0` (dark `#9D7BFF`). Each has a darker text variant.
-- The bedtime card is the one tinted card: a violet night gradient with its own text colour.
+- The bedtime card is the one tinted card: a violet night gradient with its own text colour. On Heute it shows
+  only the time and the alarm; on Schlaf it adds what tonight's need is made of and names that need once.
 - **Worse and better**: orange `harm` and blue `help`; they differ in lightness too.
 - **Contributor levels**: green, teal, yellow, orange, as a bar.
 
@@ -169,9 +170,11 @@ the contributor level "Gut"; they never share a card.
   dark: zones are intensity, and they are what Strain is made of. The training's heart-rate chart puts them as
   bands behind the ink line, on a scale from zone 1 to the max heart rate, the same on every training; the time
   in each zone is a band under it in the same ramp, with its bpm range. An empty zone shows only its track.
-- **Sports** in the training charts keep a slot by how often the user does them over the whole history
-  (`Color.sportSlots`: blue, teal, ochre), never by their rank in the period shown; everything else is
-  "Andere" in grey, the compared period a lighter grey beside the bar.
+- **Sports** keep a slot by how often the user does them over the whole history (`SportPalette` in StrainCore,
+  `Color.sport(_:in:)`, `Color.sportSlots`: blue, teal, ochre), never by their rank in the period shown or the
+  filter. The same colour marks the sport in the bars, the legend, the training history and the workouts on
+  Heute and Strain. Everything else is grey: "Andere", or the sport's own name when it is the only one (a
+  filter to it). The compared period is a lighter grey beside the bar.
 - **Medication phases** are context, not a verdict: neutral grey, hatched behind a chart (`PhaseHatch`).
 - The zone ramp is validated as an ordinal ramp and the sport slots as categorical (CVD and normal-vision
   separation, contrast) on the card in both appearances and on the Mac.
@@ -209,8 +212,9 @@ Text uses the system text styles so it follows Dynamic Type.
 - **A real minus.** Negative values use "−", never a hyphen.
 - **Sentence case.** No upper-case labels and no small label above a heading.
 - **Checked at accessibility text sizes**: nothing on Heute is cut off; legends wrap, the scale of the
-  Ziel-Strain bar drops an end label rather than let two overlap. Schlaf, Training, Trends and the journal have
-  not been checked at these sizes.
+  Ziel-Strain bar on the Strain page drops an end label rather than let two overlap. Tiles go to one column
+  everywhere (`TileGrid`); the rows of Heute, Training, Schlaf and the journal stack. The Recovery table and the
+  phase rows in Trends keep their columns.
 
 ## Layout
 
@@ -241,7 +245,10 @@ of the Ziel-Strain bar and of the load target (**`LoadBand`**) carries the same 
 else is striped.
 
 - **`RecoveryRing`**: the recovery ring of Heute and of the Recovery page, including calibration and no data.
-- Three rings stand in one row on Heute, 104 pt on the phone and 120 pt in the wide layout.
+- Three rings stand in one row on Heute, 104 pt on the phone and 120 pt in the wide layout. Each ring opens its
+  detail: Recovery, Strain (the Ziel-Strain bar, the day's trainings, the way to Trainingsbelastung) and Schlaf.
+- **Each number once on Heute.** The bedtime is in its card and not in the factual sentence; the Strain target is
+  in the ring and behind it; "Was heute zählt" lists only contributors that cost points.
 
 ### The Igel
 
@@ -252,7 +259,7 @@ else is striped.
 - On an ordinary day he is the bust at 56 pt, on a disc in the card colour. In a moment a pose takes the bust's
   place, cut out on the page ground at 96 pt: calibration, a red day, a reached goal, a rest day, enough strain,
   and from an hour before bedtime. The rings stay in the first screen of the phone. On a calibrating day the
-  calibration card counts the nights, so he does not, and the factual sentence keeps only the bedtime.
+  calibration card counts the nights, so he does not, and the factual sentence is left out.
 - Only before the first night he is large (140 pt), because Heute has nothing else to show yet: warming up while
   the first sync runs, the welcome afterwards. Then he says it all and the factual sentence is left out. He is
   back in the welcome after seven days without a night.
@@ -268,13 +275,16 @@ else is striped.
 
 - **`Panel`**: the one card, with `PanelHeader` (title left, detail right, one baseline).
 - **`MetricTile`**: label, one value, a detail line; a `dot` shows the colour the value has in a chart nearby.
-- Rows that lead somewhere carry a tertiary chevron and are a card of their own.
+- Rows that lead somewhere carry a tertiary chevron. A single one is a card of its own; a list of them (the
+  training history) is one `Panel` with inset dividers.
 - No card inside a card.
 
 ### Chips, buttons, navigation
 
 - **`TagChip`**: a 36 pt capsule inside a 44 pt target, selected is inverted. For journal tags.
-- A choice between up to four measures is the system's segmented control.
+- A choice between up to four measures is the system's segmented control; more than four is a system `Menu` in
+  the title of the chart it changes ("Dauer ⌄ bis 28. Nov.").
+- A filter with groups that share names (the category Laufen and the sport Laufen) puts each group in a submenu.
 - Buttons are the system's styles; links and toolbar buttons take the tint.
 - Tab bar or sidebar, navigation stacks, sheets for the journal and editors, grouped forms on the cream ground.
 

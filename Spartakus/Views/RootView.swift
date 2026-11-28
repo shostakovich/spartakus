@@ -49,6 +49,7 @@ extension View {
         navigationDestination(for: WorkoutRoute.self) { WorkoutDetailView(route: $0) }
             .navigationDestination(for: RecoveryRoute.self) { _ in RecoveryDetailView() }
             .navigationDestination(for: SleepRoute.self) { _ in SleepDetailView() }
+            .navigationDestination(for: StrainRoute.self) { _ in StrainDetailView() }
             .navigationDestination(for: TagRoute.self) { TagDetailView(tag: $0.tag) }
             .navigationDestination(for: JournalInsightsRoute.self) { _ in JournalInsightsView() }
             .navigationDestination(for: TrainingLoadRoute.self) { _ in TrainingLoadView() }

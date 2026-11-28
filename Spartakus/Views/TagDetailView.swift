@@ -86,7 +86,7 @@ struct TagDetailContent: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(Format.signedInt(difference)).heroNumber(44)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
-                            Text("Recovery-Punkte").font(.title3.weight(.semibold))
+                            Text("Recovery\u{2011}Punkte").font(.title3.weight(.semibold))
                         }
                     }
                     Group {

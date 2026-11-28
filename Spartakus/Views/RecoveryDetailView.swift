@@ -144,9 +144,10 @@ struct RecoveryDetailView: View {
                 }
             }
             .chartXScale(domain: nights.map { Format.weekday($0.day, abbreviated: true) })
-            .chartYScale(domain: 0...100)
+            // Headroom above 100 so the value over the tallest bar never meets the title.
+            .chartYScale(domain: 0...118)
             .chartYAxis(.hidden)
-            .frame(height: 120)
+            .frame(height: 132)
             .accessibilityElement()
             .accessibilityLabel("Recovery der letzten 7 Nächte")
             .accessibilityValue(nights.map { entry in
@@ -162,7 +163,8 @@ struct RecoveryDetailView: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 Divider()
-                ForEach(dashboard.recentNights, id: \.day) { entry in
+                // Oldest first, like the bars above: a row and its bar share an order.
+                ForEach(nights, id: \.day) { entry in
                     GridRow {
                         Text(Format.shortDay(entry.day)).gridColumnAlignment(.leading).lineLimit(1)
                         Text(entry.night?.recovery.hrv.map { "\(Int($0.rounded()))" } ?? "–")
@@ -186,7 +188,7 @@ struct RecoveryDetailView: View {
                 MetricTile(title: "Erholungspuls", value: recovery?.value.map { "−\(Int($0.rounded())) bpm" } ?? "–",
                            detail: recovery?.value == nil ? "Nach einem Workout" : "1 min nach dem Workout")
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                           detail: walking?.baseline.map { "Grundlinie \(Int($0.rounded())) bpm" })
+                           detail: walking?.baseline.map { "üblich \(Int($0.rounded())) bpm" })
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
                            detail: dashboard.strain.map { "Anstrengung \(Int($0.trimp.rounded()))" })
             }
