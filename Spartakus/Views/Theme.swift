@@ -269,8 +269,9 @@ struct IgelGreeting: View {
         HStack(alignment: .top, spacing: 10) {
             Image("Igel")
                 .resizable()
-                .scaledToFill()
+                .scaledToFit()
                 .frame(width: 56, height: 56)
+                .background(Color.cardFill)
                 .clipShape(Circle())
             Text(line)
                 .font(.headline)

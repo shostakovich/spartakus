@@ -89,12 +89,34 @@ Square image, 1024 by 1024 pixels, the figure about 85 percent of the frame heig
 For `igel-bust` replace the last two sentences of the second paragraph with: "Head and shoulders only, centred,
 facing the viewer, the head about 80 percent of the frame height."
 
+For `igel-bust` leave out the towel and the bands he does not show.
+
+## Making a picture with Codex
+
+The pictures are made with the Codex CLI and its built-in image tool (the ChatGPT sign-in is enough, no API key).
+The tool does not disclose its model.
+
+```bash
+codex exec -C <folder> --skip-git-repo-check -s workspace-write -i <folder>/reference.png -- "<prompt>" < /dev/null
+```
+
+- `< /dev/null` is needed: without it `codex exec` waits for more input on stdin and never starts.
+- Ask Codex to copy the generated file into the folder unchanged. It arrives at 1254 × 1254 px with the figure at
+  about 99 % opacity and a faint haze in the empty area.
+- `tools/finish.swift` makes the figure fully opaque, clears the haze and scales to 1024 px (or to the size given
+  as the third argument, for the image sets). `tools/check.swift` prints how much of the picture is clear and
+  writes it side by side on `#FAF4E8` and on black.
+
+```bash
+swiftc -O design/igel/tools/finish.swift -o /tmp/igel-finish && /tmp/igel-finish raw.png design/igel/masters/igel-proud.png
+swiftc -O design/igel/tools/check.swift -o /tmp/igel-check && /tmp/igel-check design/igel/masters/igel-proud.png /tmp/check.png
+```
+
 ## Delivery
 
 - Masters go to `design/igel/masters/` under the file names of the table: `igel-proud.png`.
 - Next to each master a text file with the same name and `.prompt.txt`: the exact prompt, the tool and model,
-  and the date. A picture without it does not ship.
+  the date and the post-processing. A picture without it does not ship.
 - A picture ships once it has passed the check on the light and on the dark ground and Robert has seen it.
 - Then it becomes an image set in `Spartakus/Assets.xcassets` (`IgelProud.imageset`, scaled to 1x, 2x and 3x of
-  the size it is shown at). `Igel.imageset`, the crop of the icon that the greeting uses today, is replaced by
-  `igel-bust`.
+  the size it is shown at). `Igel.imageset`, which the greeting uses, is `igel-bust` at 56 pt.

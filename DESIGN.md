@@ -199,8 +199,9 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 - **`IgelGreeting`**: his picture at 56 pt and one line in a speech bubble, at the top of Heute, for today only.
   The line comes from `Narrative.igelGreeting`: one sentence per state of the day, in his voice (a trainer with
   humour who likes a good night as much as a hard session). The factual sentence under him stays factual.
-- His picture is a crop of the app icon (`Assets.xcassets/Igel.imageset`, scaled from `icon-ios-1024.png`) until
-  cut-out art exists. The pictures to make, and the brief for making them, are in `design/igel/README.md`.
+- His picture there is the cut-out bust (`Assets.xcassets/Igel.imageset`, from `design/igel/masters/igel-bust.png`)
+  on a disc in the card colour, so he and his speech bubble are one pair in both appearances.
+- The other pictures of him, and the brief and tools for making them, are in `design/igel/README.md`.
 
 ### Cards / Containers
 

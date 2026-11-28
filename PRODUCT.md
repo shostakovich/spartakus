@@ -49,8 +49,8 @@ computed on the user's own devices from sources they already own.
 - Screens: Heute, Recovery, Schlaf, Training, Trends, Journal-Einblicke, tag and workout detail, Einstellungen.
 - Launched with `--demo` the app shows invented data on every screen (README, "Demo data"); design work is
   checked there, in the light and the dark appearance.
-- No raster images can be produced in this workflow. Pictures of the Igel come from outside (Robert suggested
-  Codex).
+- Pictures of the Igel are generated with Codex from the app icon and the character sheet
+  (`design/igel/README.md`).
 - Planned, not built: the Igel becomes the AI advisor later.
 - Undecided: how the other users connect Oura (each registers an application, or they share one; unapproved
   Oura applications are limited to ten users). A public release is not planned.
@@ -79,7 +79,8 @@ computed on the user's own devices from sources they already own.
 
 ## Evidence on Hand
 
-- The app icon in three variants (light, dark, tinted). There is no picture of the Igel inside the app yet.
+- The app icon in three variants (light, dark, tinted), and cut-out pictures of the Igel in `design/igel/masters/`;
+  the app uses the bust for the greeting on Heute.
 - Demo data for every screen (`--demo`).
 - No testimonials, studies or public claims. `DECISIONS.md` (4) says composite readiness scores are barely
   validated; the app must not claim medical accuracy.
