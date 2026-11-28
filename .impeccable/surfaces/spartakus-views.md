@@ -12,8 +12,8 @@ Scope: every screen of the app on iPhone, iPad and Mac. Mode: Operate.
 Job: in the morning, know how recovered you are, how much to do today and when to go to bed; after training and
 for the journal, find the one answer each screen is for without reading explanations.
 
-Untouched: navigation and controls are the system's. Unresolved: the Igel's name and his final picture (the
-greeting uses a crop of the app icon until cut-out art exists); the colour of medication phases.
+Untouched: navigation and controls are the system's. Unresolved: the Igel's name. His pictures are still to be made
+after `design/igel/README.md`; the greeting uses a crop of the app icon until then; the colour of medication phases.
 
 ## Direction contract
 

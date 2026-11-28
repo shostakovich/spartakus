@@ -6,10 +6,11 @@ tool) works from this page and from the app icon as the reference image:
 
 Product truth about him is in `PRODUCT.md` (Brand Commitments); how the app uses him is in `DESIGN.md`.
 
-## Decided here, open elsewhere
+## Decided and open
 
-- **Proposed, not yet confirmed by Robert:** inside the app he is the same plush toy as on the icon, cut out,
-  without the icon's neon background. There is no second, flat style: two looks would be two characters.
+- **Decided** (Robert, 2026-11-28: "Ja, Plüsch freigestellt"): inside the app he is the same plush toy as on the
+  icon, cut out, without the icon's neon background. There is no second, flat style: two looks would be two
+  characters.
 - **Open:** his name.
 
 ## Who he is

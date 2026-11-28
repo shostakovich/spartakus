@@ -73,7 +73,9 @@ computed on the user's own devices from sources they already own.
   in daily use.
 - Nothing in the current look is binding ("Nichts ist heilig"). A result is wrong if it looks like WHOOP and
   its kind, or if colour and decoration compete with the numbers.
-- Undecided: the Igel's name, and how he looks inside the app.
+- Inside the app he is the same plush toy as on the icon, cut out, without the icon's background
+  (`design/igel/README.md`).
+- Undecided: the Igel's name.
 
 ## Evidence on Hand
 
