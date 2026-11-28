@@ -9,7 +9,8 @@ public enum IgelMoment: Hashable, Sendable {
     case welcome
     /// There are nights, but not today's yet.
     case noNightYet
-    case calibrating(missing: Int)
+    /// A baseline is forming; the calibration card under him counts the nights.
+    case calibrating
     case bedtime(isPast: Bool)
     /// Strain above the target range.
     case enough
@@ -41,8 +42,8 @@ public enum IgelMoment: Hashable, Sendable {
         switch dashboard.recovery {
         case .noData:
             return .noNightYet
-        case let .calibrating(nights, required):
-            return .calibrating(missing: required - nights)
+        case .calibrating:
+            return .calibrating
         case let .score(score):
             if dashboard.strain.strain > dashboard.target.range.upperBound { return .enough }
             switch (score.zone, dashboard.target.suggestion) {

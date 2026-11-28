@@ -80,7 +80,7 @@ computed on the user's own devices from sources they already own.
 ## Evidence on Hand
 
 - The app icon in three variants (light, dark, tinted), and cut-out pictures of the Igel in `design/igel/masters/`;
-  the app uses the bust for the greeting on Heute.
+  the app uses eight of them at the top of Heute (the one for errors is not built in yet).
 - Demo data for every screen (`--demo`).
 - No testimonials, studies or public claims. `DECISIONS.md` (4) says composite readiness scores are barely
   validated; the app must not claim medical accuracy.

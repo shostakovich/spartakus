@@ -9,6 +9,8 @@ enum DemoMode {
     static var isActive: Bool { data != nil }
     /// `--demo --empty`: the app as on its first start, with nothing to import.
     static let isEmpty = ProcessInfo.processInfo.arguments.contains("--empty")
+    /// `--demo --calibrating`: the beta-blocker phase started two days ago, so its baseline is still forming.
+    static let isCalibrating = ProcessInfo.processInfo.arguments.contains("--calibrating")
     /// `--demo --igel leaves`: shows that moment of the Igel on Heute, whatever the demo day says.
     static let igelMoment: IgelMoment? = isActive ? argument(after: "--igel").flatMap(moment) : nil
 
@@ -23,7 +25,7 @@ enum DemoMode {
         case "warmup": .warmUp
         case "welcome": .welcome
         case "waiting": .noNightYet
-        case "measure": .calibrating(missing: 5)
+        case "measure": .calibrating
         case "bedtime": .bedtime(isPast: false)
         case "late": .bedtime(isPast: true)
         case "enough": .enough
@@ -50,6 +52,9 @@ extension AppSettings {
         UserDefaults.standard.removePersistentDomain(forName: suite)
         let settings = AppSettings(defaults: UserDefaults(suiteName: suite)!, secretItem: nil)
         settings.metrics = data.settings
+        if DemoMode.isCalibrating, !settings.metrics.medication.phases.isEmpty {
+            settings.metrics.medication.phases[0].start = LocalDate(data.now, in: data.timeZone).adding(days: -2)
+        }
         settings.deviceRole = .receiver
         return settings
     }

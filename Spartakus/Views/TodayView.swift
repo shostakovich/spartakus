@@ -99,30 +99,35 @@ struct TodayView: View {
         if case let .calibrating(nights, required) = dashboard.recovery { calibrationCard(nights: nights, required: required, dashboard) }
     }
 
-    /// Today the Igel speaks first; the sentence under him stays factual. Before the first night he says it all.
+    /// Today the Igel speaks first; the sentence under him stays factual.
     @ViewBuilder
     private func story(_ dashboard: Dashboard) -> some View {
         let moment = dashboard.day == model.today ? igelMoment(dashboard) : nil
         VStack(alignment: .leading, spacing: 10) {
             if let moment { IgelGreeting(moment: moment) }
-            if moment != .welcome, moment != .warmUp { headline(dashboard, isToday: moment != nil) }
+            headline(dashboard, moment: moment)
         }
     }
 
-    private func headline(_ dashboard: Dashboard, isToday: Bool) -> some View {
-        let bedtime = isToday ? dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) } : nil
-        return Group {
-            if let bedtime {
-                Text(Narrative.headline(dashboard.recovery) + " Heute um ")
-                    + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary)
-                    + Text(" ins Bett.")
-            } else {
-                Text(Narrative.headline(dashboard.recovery))
+    /// What the Igel or the calibration card already says is not said again: before the first night nothing is
+    /// left, on a calibrating day only the bedtime.
+    @ViewBuilder
+    private func headline(_ dashboard: Dashboard, moment: IgelMoment?) -> some View {
+        let bedtime = moment == nil ? nil : dashboard.sleep?.bedtime.map { Format.clock($0.bedtime) }
+        let isCalibrating = if case .calibrating = dashboard.recovery { moment != nil } else { false }
+        let recovery = isCalibrating ? "" : Narrative.headline(dashboard.recovery) + " "
+        if moment != .welcome, moment != .warmUp, !(isCalibrating && bedtime == nil) {
+            Group {
+                if let bedtime {
+                    Text(recovery + "Heute um ") + Text(bedtime).fontWeight(.semibold).foregroundStyle(Color.primary) + Text(" ins Bett.")
+                } else {
+                    Text(Narrative.headline(dashboard.recovery))
+                }
             }
+            .font(.body)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.body)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func igelMoment(_ dashboard: Dashboard) -> IgelMoment {

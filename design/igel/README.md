@@ -47,14 +47,15 @@ colour for controls, his bands are terry cloth.
 
 ## The set
 
-Nine pictures. He is an accent: one picture at the top of Heute, never inside a card that shows data.
+Nine pictures. He is an accent: one picture per screen at most, never inside a card that shows data. Today he
+appears at the top of Heute only.
 
-| File | Where on Heute | Pose | Shown at | He says, for example |
+| File | Where | Pose | Shown at | He says, for example |
 |---|---|---|---|---|
-| `igel-bust` | An ordinary day; later the AI advisor | Head and shoulders, facing the viewer, friendly | 56 pt | "Gut erholt. Raus aus dem Bau, heute geht was." |
+| `igel-bust` | An ordinary day; later the AI advisor and the Mac sidebar | Head and shoulders, facing the viewer, friendly | 56 pt | "Gut erholt. Raus aus dem Bau, heute geht was." |
 | `igel-welcome` | No night yet, after the first sync | Standing, right paw raised in a wave | 140 pt | "Noch keine Nacht da. Erst schlafen, dann reden wir." |
 | `igel-warmup` | No night yet, while the first sync runs | Standing, leaning to one side in a stretch, one paw over the head | 140 pt | "Ich wärme mich kurz auf." |
-| `igel-measure` | Calibration, a baseline is forming | Sitting, his head tilted towards his left wristband as if it were a watch | 96 pt | "Ich lerne dich noch kennen. Noch 5 Nächte, dann gibt es Zahlen." |
+| `igel-measure` | Calibration, a baseline is forming | Sitting, his head tilted towards his left wristband as if it were a watch | 96 pt | "Ich lerne dich noch kennen. Zahlen gibt es bald." |
 | `igel-proud` | A reached goal | Sitting cross-legged, right arm flexed, as on the icon | 96 pt | "Ziel erreicht. Den Rest des Tages rollen wir uns ein." |
 | `igel-rest` | A rest day; strain above the target | Lying on his back on the towel, paws behind the head, eyes closed, content | 96 pt | "Die Woche war hart genug. Heute locker." |
 | `igel-sleep` | From an hour before bedtime | Curled up asleep on his side, the headband slipped over his eyes like a sleep mask, the towel as a blanket | 96 pt | "Stirnband ab. Gleich ist Winterschlaf." |

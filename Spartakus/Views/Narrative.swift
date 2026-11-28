@@ -69,8 +69,7 @@ enum Narrative {
         case .warmUp: "Ich wärme mich kurz auf."
         case .welcome: "Noch keine Nacht da. Erst schlafen, dann reden wir."
         case .noNightYet: "Deine Nacht ist noch unterwegs. Ich warte so lange."
-        case let .calibrating(missing):
-            "Ich lerne dich noch kennen. Noch \(missing == 1 ? "eine Nacht" : "\(missing) Nächte"), dann gibt es Zahlen."
+        case .calibrating: "Ich lerne dich noch kennen. Zahlen gibt es bald."
         case .bedtime(isPast: false): "Stirnband ab. Gleich ist Winterschlaf."
         case .bedtime(isPast: true): "Jetzt aber ab in den Bau."
         case .enough: "Genug für heute. Stirnband ab, Füße hoch."

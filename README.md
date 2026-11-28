@@ -65,6 +65,7 @@ In Xcode: *Product* → *Scheme* → *Edit Scheme…* → *Run* → *Arguments* 
 Two more arguments work together with `--demo`:
 
 - `--empty` starts the app as on its first day, with nothing to import.
+- `--calibrating` lets the beta-blocker phase start two days ago, so Heute shows a baseline that is still forming.
 - `--igel <moment>` shows one moment of the Fitness-Igel on Heute, whatever the demo day says: `warmup`,
   `welcome`, `waiting`, `measure`, `bedtime`, `late`, `enough`, `leaves`, `proud`, `rest`, `half`, `night`, `ready`.
 

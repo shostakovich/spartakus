@@ -264,10 +264,14 @@ struct BandStripes: View {
 /// The Igel and his one line, at the top of Heute, for today only.
 struct IgelGreeting: View {
     let moment: IgelMoment
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let picture = IgelPicture(moment), line = Narrative.igelLine(moment)
-        HStack(alignment: .top, spacing: 10) {
+        // At accessibility sizes a pose would squeeze the line into a narrow column: the bubble goes under him.
+        let stacked = typeSize.isAccessibilitySize && picture != .bust
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        layout {
             picture.image
             Text(line)
                 .font(.headline)
@@ -279,7 +283,7 @@ struct IgelGreeting: View {
                     topLeadingRadius: 6, bottomLeadingRadius: Corner.card, bottomTrailingRadius: Corner.card,
                     topTrailingRadius: Corner.card, style: .continuous
                 ))
-                .padding(.top, picture.bubbleOffset)
+                .padding(.top, stacked ? 0 : picture.bubbleOffset)
         }
         .accessibilityElement()
         .accessibilityLabel("Der Igel sagt: \(line)")

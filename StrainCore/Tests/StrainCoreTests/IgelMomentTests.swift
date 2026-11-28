@@ -51,8 +51,14 @@ import Testing
         #expect(result == .noNightYet)
     }
 
-    @Test func calibrationCountsTheMissingNights() {
-        #expect(moment { $0.recovery = .calibrating(nights: 2, required: 7) } == .calibrating(missing: 5))
+    @Test func aFormingBaselineIsCalibration() {
+        #expect(moment { $0.recovery = .calibrating(nights: 2, required: 7) } == .calibrating)
+    }
+
+    @Test func afterWakeUpTimeItIsNoLongerBedtime() {
+        let plan = base.sleep!.bedtime!
+        #expect(moment(now: plan.wake.addingTimeInterval(-60), Self.zone(.red, .rest)) == .bedtime(isPast: true))
+        #expect(moment(now: plan.wake, Self.zone(.red, .rest)) == .leaves)
     }
 
     @Test func aRedDayGoesUnderTheLeavesWhateverTheSuggestion() {

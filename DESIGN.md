@@ -202,9 +202,12 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
   a good night as much as a hard session. The factual sentence under him stays factual.
 - On an ordinary day he is the bust at 56 pt, on a disc in the card colour. In a moment a pose takes the bust's
   place, cut out on the page ground at 96 pt: calibration, a red day, a reached goal, a rest day, enough strain,
-  and from an hour before bedtime. The rings stay in the first screen of the phone.
+  and from an hour before bedtime. The rings stay in the first screen of the phone. On a calibrating day the
+  calibration card counts the nights, so he does not, and the factual sentence keeps only the bedtime.
 - Only before the first night he is large (140 pt), because Heute has nothing else to show yet: warming up while
-  the first sync runs, the welcome afterwards. Then he says it all and the factual sentence is left out.
+  the first sync runs, the welcome afterwards. Then he says it all and the factual sentence is left out. He is
+  back in the welcome after seven days without a night.
+- At accessibility text sizes the bubble goes under a pose instead of beside it.
 - Brief and system states stay the system's: progress indicators, "not found" views and alerts carry no Igel.
 - Not built yet: his moment for errors. It comes with readable error messages.
 - The pictures, and the brief and tools for making them, are in `design/igel/README.md`.
@@ -238,7 +241,8 @@ of the Ziel-Strain bar carries the same stripes (**`BandStripes`**). Nothing els
 - Show progress as a band; keep the stripes fine and only on what is filled.
 - Lead with what a value means; the derivation is one tap away.
 - Check new work with `--demo` in both appearances, on a phone and on a wide screen.
-- Let the Igel speak in one place, the top of Heute, and let his pose change only with the state of the day.
+- Give the Igel one place per screen. Today that is the top of Heute, where his pose changes only with the state
+  of the day; his moment for errors and his place in the Mac sidebar are planned (`PRODUCT.md`).
 
 ### Don't:
 
