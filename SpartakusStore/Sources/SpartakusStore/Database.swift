@@ -128,6 +128,11 @@ public enum AppDatabase {
                 t.add(column: "version", .integer).notNull().defaults(to: 0)
             }
         }
+        migrator.registerMigration("v6-exertion") { db in
+            try db.alter(table: "daily_load") { t in
+                t.rename(column: "strain", to: "exertion")
+            }
+        }
         return migrator
     }
 }

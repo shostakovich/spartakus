@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct RecoveryRoute: Hashable {
     let day: LocalDate

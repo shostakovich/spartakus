@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TrainingView: View {
     @Environment(AppModel.self) private var model
@@ -170,7 +170,7 @@ struct TrainingView: View {
                         .lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
-            .chartForegroundStyleScale(domain: [currentLabel] + [previousLabel].compactMap { $0 }, range: [Color.strain, Color.gray])
+            .chartForegroundStyleScale(domain: [currentLabel] + [previousLabel].compactMap { $0 }, range: [Color.exertion, Color.gray])
             .chartXScale(domain: comparison.windows.current.start.date...comparison.windows.current.end.adding(days: 1).date)
             .chartXAxis {
                 if period == .allTime {
@@ -436,9 +436,9 @@ private struct TrainingRow: View {
             }
             Spacer()
             if !stacked { Text(details).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-            Text(Format.strain(training.strain)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
+            Text(Format.exertion(training.exertion)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
                 .frame(minWidth: 36, alignment: .trailing)
-                .accessibilityLabel("Beanspruchung \(Format.strain(training.strain))")
+                .accessibilityLabel("Beanspruchung \(Format.exertion(training.exertion))")
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 16)
@@ -570,7 +570,7 @@ struct TrainingLoadLink: View {
     private var summary: String {
         guard let point = model.loadSeries.last else { return "Noch kein Verlauf." }
         let shape = LoadShape(point)
-        var parts = ["Fitness \(Format.strain(shape.fitness))", "Ermüdung \(Format.strain(shape.fatigue))", "Form \(shape.formText)"]
+        var parts = ["Fitness \(Format.exertion(shape.fitness))", "Ermüdung \(Format.exertion(shape.fatigue))", "Form \(shape.formText)"]
         if let goal = model.weeklyGoal { parts.append("Belastungsziel \(Int((goal.progress * 100).rounded())) %") }
         return parts.joined(separator: " · ")
     }

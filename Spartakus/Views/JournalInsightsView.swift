@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Which tags go with a better or worse morning, under Trends.
 struct JournalInsightsView: View {
@@ -382,7 +382,7 @@ struct TagIcon: View {
             }
         case let .auto(tag):
             switch tag {
-            case .highStrain: "flame.fill"
+            case .highExertion: "flame.fill"
             case .lateWorkout: "figure.run"
             case .restDay: "sofa"
             case .strength: "dumbbell"

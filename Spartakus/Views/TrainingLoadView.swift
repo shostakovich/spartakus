@@ -1,13 +1,13 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TrainingLoadView: View {
     @Environment(AppModel.self) private var model
     @State private var range = 42
 
     private var points: [TrainingLoadPoint] { Array(model.loadSeries.suffix(range)) }
-    private let scale = StrainScale()
+    private let scale = ExertionScale()
 
     var body: some View {
         ScrollView {
@@ -43,41 +43,41 @@ struct TrainingLoadView: View {
             Chart {
                 ForEach(points, id: \.day) { point in
                     BarMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
-                            y: .value("Beanspruchung", model.dailyStrain[point.day] ?? scale.strain(fromTRIMP: point.trimp)))
-                        .foregroundStyle(Color.strain.opacity(0.45))
+                            y: .value("Beanspruchung", model.dailyExertion[point.day] ?? scale.exertion(fromTRIMP: point.trimp)))
+                        .foregroundStyle(Color.exertion.opacity(0.45))
                 }
                 ForEach(points, id: \.day) { point in
                     LineMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
-                             y: .value("Fitness", scale.strain(fromTRIMP: point.ctl)))
+                             y: .value("Fitness", scale.exertion(fromTRIMP: point.ctl)))
                         .foregroundStyle(by: .value("Reihe", "Fitness"))
                         .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round))
                         .interpolationMethod(.monotone)
                     LineMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
-                             y: .value("Ermüdung", scale.strain(fromTRIMP: point.atl)))
+                             y: .value("Ermüdung", scale.exertion(fromTRIMP: point.atl)))
                         .foregroundStyle(by: .value("Reihe", "Ermüdung"))
                         .interpolationMethod(.monotone)
                         .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [4, 3]))
                 }
             }
             .chartForegroundStyleScale(["Fitness": Color.reading, "Ermüdung": Color.secondary])
-            .chartYScale(domain: 0...StrainScale.maximum)
+            .chartYScale(domain: 0...ExertionScale.maximum)
             .frame(height: 240)
             .accessibilityElement()
             .accessibilityLabel("Tagesbeanspruchung als Balken, Fitness und Ermüdung als Linien, alles in Beanspruchung")
-            .accessibilityValue(points.last.map { "zuletzt Fitness \(strain($0.ctl)), Ermüdung \(strain($0.atl))" } ?? "")
+            .accessibilityValue(points.last.map { "zuletzt Fitness \(exertion($0.ctl)), Ermüdung \(exertion($0.atl))" } ?? "")
             Text("Fitness und Ermüdung in Beanspruchung: so viel, wie ein üblicher Tag der letzten 6 Wochen bzw. 7 Tage war.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     /// Fitness and fatigue on the chart's scale, so the tiles and the lines say the same number.
-    private func strain(_ trimp: Double) -> String { Format.strain(scale.strain(fromTRIMP: trimp)) }
+    private func exertion(_ trimp: Double) -> String { Format.exertion(scale.exertion(fromTRIMP: trimp)) }
 
     private func loadCards(_ point: TrainingLoadPoint) -> some View {
         let shape = LoadShape(point)
         return TileGrid {
-            MetricTile(title: "Fitness", value: Format.strain(shape.fitness), detail: "üblicher Tag, 6 Wochen", dot: .reading)
-            MetricTile(title: "Ermüdung", value: Format.strain(shape.fatigue), detail: "üblicher Tag, 7 Tage", dot: .secondary)
+            MetricTile(title: "Fitness", value: Format.exertion(shape.fitness), detail: "üblicher Tag, 6 Wochen", dot: .reading)
+            MetricTile(title: "Ermüdung", value: Format.exertion(shape.fatigue), detail: "üblicher Tag, 7 Tage", dot: .secondary)
             MetricTile(title: "Form", value: shape.formText, detail: "\(shape.form >= 0 ? "erholt" : "ermüdet") · Fitness − Ermüdung")
         }
     }
@@ -134,9 +134,9 @@ struct LoadShape {
     let fatigue: Double
 
     init(_ point: TrainingLoadPoint) {
-        let scale = StrainScale()
-        fitness = scale.strain(fromTRIMP: point.ctl)
-        fatigue = scale.strain(fromTRIMP: point.atl)
+        let scale = ExertionScale()
+        fitness = scale.exertion(fromTRIMP: point.ctl)
+        fatigue = scale.exertion(fromTRIMP: point.atl)
     }
 
     var form: Double { fitness.rounded(.down) - fatigue.rounded(.down) }
@@ -152,7 +152,7 @@ struct LoadBand: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.fill)
                 if fraction > 0 {
-                    Capsule().fill(Color.strain)
+                    Capsule().fill(Color.exertion)
                         .overlay(BandStripes().padding(.horizontal, 6))
                         .clipShape(Capsule())
                         .frame(width: max(12, proxy.size.width * min(1, fraction)))

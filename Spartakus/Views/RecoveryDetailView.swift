@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Contributors, HRV status, night vitals and the last seven nights.
 struct RecoveryDetailView: View {
@@ -190,7 +190,7 @@ struct RecoveryDetailView: View {
                 MetricTile(title: "Puls beim Gehen", value: walking?.value.map { "\(Int($0.rounded())) bpm" } ?? "–",
                            detail: walking?.baseline.map { "üblich \(Int($0.rounded())) bpm" })
                 MetricTile(title: "Aktive Energie", value: model.activeEnergy.map { "\(Int($0.rounded())) kcal" } ?? "–",
-                           detail: dashboard.strain.map { "Anstrengung \(Int($0.trimp.rounded()))" })
+                           detail: dashboard.exertion.map { "Anstrengung \(Int($0.trimp.rounded()))" })
             }
         }
     }

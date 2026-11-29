@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TrendsView: View {
     @Environment(AppModel.self) private var model

@@ -1,6 +1,6 @@
 import Foundation
 import GRDB
-import StrainCore
+import SpartakusCore
 
 /// The app's local data: source records, heart rate as series, cached derived values, the journal, goals, the
 /// override log and sync state, in one SQLite database.

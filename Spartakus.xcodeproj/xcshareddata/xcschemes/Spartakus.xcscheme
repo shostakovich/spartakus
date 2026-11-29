@@ -32,10 +32,10 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "StrainCoreTests"
-               BuildableName = "StrainCoreTests"
-               BlueprintName = "StrainCoreTests"
-               ReferencedContainer = "container:StrainCore">
+               BlueprintIdentifier = "SpartakusCoreTests"
+               BuildableName = "SpartakusCoreTests"
+               BlueprintName = "SpartakusCoreTests"
+               ReferencedContainer = "container:SpartakusCore">
             </BuildableReference>
          </TestableReference>
       </Testables>

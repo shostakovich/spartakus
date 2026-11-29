@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TagDetailView: View {
     let tag: TagKey

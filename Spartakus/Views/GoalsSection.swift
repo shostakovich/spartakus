@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// The user's goals in the Training tab: progress with the even-pace mark, checks for count goals.
 struct GoalsSection: View {
@@ -118,7 +118,7 @@ struct GoalProgressBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
                 Capsule()
-                    .fill(progress.isReached ? Color.green : Color.strain)
+                    .fill(progress.isReached ? Color.green : Color.exertion)
                     .frame(width: width * min(1, max(0, progress.fraction)))
                 if progress.goal.period != .day {
                     Rectangle()

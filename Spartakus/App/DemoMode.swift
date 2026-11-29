@@ -1,6 +1,6 @@
 import Foundation
 import SpartakusStore
-import StrainCore
+import SpartakusCore
 
 /// `--demo` on the command line: invented data in a store in memory. Nothing is read from or written to
 /// Health, Oura, iCloud, the Keychain or the real settings.

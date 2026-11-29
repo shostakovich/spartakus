@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct SleepRoute: Hashable {
     let day: LocalDate
@@ -21,7 +21,7 @@ struct TodayRings: View {
         HStack(alignment: .top, spacing: 8) {
             NavigationLink(value: RecoveryRoute(day: dashboard.day)) { recovery }
                 .buttonStyle(.plain)
-            NavigationLink(value: StrainRoute(day: dashboard.day)) { strain }
+            NavigationLink(value: ExertionRoute(day: dashboard.day)) { exertion }
                 .buttonStyle(.plain)
             NavigationLink(value: SleepRoute(day: dashboard.day)) { sleep }
                 .buttonStyle(.plain)
@@ -51,12 +51,12 @@ struct TodayRings: View {
     }
 
     @ViewBuilder
-    private var strain: some View {
-        if let strain = dashboard.strain, let range = dashboard.target?.range {
+    private var exertion: some View {
+        if let exertion = dashboard.exertion, let range = dashboard.target?.range {
             titled("Beanspruchung") {
-                MetricRing(progress: strain.strain / StrainScale.maximum, color: .strain, track: Color.strain.opacity(0.18),
-                           size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
-                    number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
+                MetricRing(progress: exertion.exertion / ExertionScale.maximum, color: .exertion, track: Color.exertion.opacity(0.18),
+                           size: size, target: (range.lowerBound / ExertionScale.maximum)...(range.upperBound / ExertionScale.maximum)) {
+                    number(Format.exertion(exertion.exertion), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
                 }
             }
             .accessibilityElement(children: .combine)
@@ -275,7 +275,7 @@ struct BedtimeCard: View {
     }
 }
 
-/// Base, strain and debt payback side by side.
+/// Base, exertion and debt payback side by side.
 struct NeedBar: View {
     let need: SleepNeed
     var height: CGFloat = 10
@@ -288,7 +288,7 @@ struct NeedBar: View {
             HStack(spacing: 2) {
                 Rectangle().fill(Color.sleep)
                     .frame(width: width * need.baseHours / total)
-                Rectangle().fill(Color.strain).frame(width: max(need.strainHours > 0 ? 6 : 0, width * need.strainHours / total))
+                Rectangle().fill(Color.exertion).frame(width: max(need.exertionHours > 0 ? 6 : 0, width * need.exertionHours / total))
                 Rectangle().fill(Color.harm).frame(width: max(need.paybackHours > 0 ? 6 : 0, width * need.paybackHours / total))
             }
         }
@@ -304,7 +304,7 @@ struct NeedLegend: View {
     var body: some View {
         FlowLayout(spacing: 14, lineSpacing: 4) {
             LegendDot(color: .sleep, text: "Basis \(Format.hm(need.baseHours))")
-            LegendDot(color: .strain, text: "Beanspruchung \(Format.signedHM(need.strainHours))")
+            LegendDot(color: .exertion, text: "Beanspruchung \(Format.signedHM(need.exertionHours))")
             LegendDot(color: .harm, text: "Schuld \(Format.signedHM(need.paybackHours))")
         }
         .font(.footnote)
@@ -313,12 +313,12 @@ struct NeedLegend: View {
     }
 }
 
-// MARK: Target strain
+// MARK: Target exertion
 
-struct StrainTargetCard: View {
+struct ExertionTargetCard: View {
     let dashboard: Dashboard
-    let target: StrainTarget
-    let strain: Double
+    let target: ExertionTarget
+    let exertion: Double
     /// The row of the scale grows with the text size.
     @ScaledMetric(relativeTo: .caption) private var scaleHeight: CGFloat = 14
 
@@ -333,19 +333,19 @@ struct StrainTargetCard: View {
             }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(Format.strain(strain)).heroNumber(34)
+                    Text(Format.exertion(exertion)).heroNumber(34)
                     status.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Format.strain(strain)).heroNumber(34)
+                    Text(Format.exertion(exertion)).heroNumber(34)
                     status
                 }
             }
-            bar(strain: strain, range: range)
+            bar(exertion: exertion, range: range)
             // Once the target is reached the status above already says so.
             if target.suggestion != .targetReached {
                 HStack(spacing: 8) {
-                    Image(systemName: "figure.run").foregroundStyle(Color.strainText)
+                    Image(systemName: "figure.run").foregroundStyle(Color.exertionText)
                     Text(suggestion)
                 }
                 .font(.subheadline)
@@ -361,7 +361,7 @@ struct StrainTargetCard: View {
 
     /// "65–85" as in the ring.
     private func rangeText(_ range: ClosedRange<Double>) -> String {
-        "\(Format.strain(range.lowerBound))–\(Format.strain(range.upperBound))"
+        "\(Format.exertion(range.lowerBound))–\(Format.exertion(range.upperBound))"
     }
 
     private var suggestion: String {
@@ -373,11 +373,11 @@ struct StrainTargetCard: View {
 
     @ViewBuilder
     private var status: some View {
-        let missing = target.range.lowerBound - strain
+        let missing = target.range.lowerBound - exertion
         Group {
             if missing > 0 {
-                Text("Noch ") + Text(Format.strain(missing.rounded(.up))).foregroundStyle(Color.strainText).fontDesign(.rounded) + Text(" bis zum Zielbereich")
-            } else if target.isExceeded(by: strain) {
+                Text("Noch ") + Text(Format.exertion(missing.rounded(.up))).foregroundStyle(Color.exertionText).fontDesign(.rounded) + Text(" bis zum Zielbereich")
+            } else if target.isExceeded(by: exertion) {
                 Text("Über dem Zielbereich")
             } else {
                 Text("Im Zielbereich")
@@ -386,8 +386,8 @@ struct StrainTargetCard: View {
         .font(.title3.weight(.semibold))
     }
 
-    private func bar(strain: Double, range: ClosedRange<Double>) -> some View {
-        let maximum = StrainScale.maximum
+    private func bar(exertion: Double, range: ClosedRange<Double>) -> some View {
+        let maximum = ExertionScale.maximum
         return VStack(spacing: 4) {
             GeometryReader { proxy in
                 let w = proxy.size.width
@@ -395,17 +395,17 @@ struct StrainTargetCard: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.fill).frame(height: 10)
                     RoundedRectangle(cornerRadius: 7)
-                        .fill(Color.strain.opacity(0.12))
-                        .overlay(Hatch(color: .strain.opacity(0.5), spacing: 6, lineWidth: 2).clipShape(RoundedRectangle(cornerRadius: 7)))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.strain, lineWidth: 1))
+                        .fill(Color.exertion.opacity(0.12))
+                        .overlay(Hatch(color: .exertion.opacity(0.5), spacing: 6, lineWidth: 2).clipShape(RoundedRectangle(cornerRadius: 7)))
+                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.exertion, lineWidth: 1))
                         .frame(width: x(range.upperBound) - x(range.lowerBound), height: 24)
                         .offset(x: x(range.lowerBound))
-                    Capsule().fill(Color.strain)
+                    Capsule().fill(Color.exertion)
                         .overlay(BandStripes().padding(.horizontal, 5))
-                        .frame(width: max(10, x(strain)), height: 10)
+                        .frame(width: max(10, x(exertion)), height: 10)
                     RoundedRectangle(cornerRadius: 2).fill(Color.primary).frame(width: 4, height: 20)
                         .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.cardFill, lineWidth: 1))
-                        .offset(x: x(strain) - 2)
+                        .offset(x: x(exertion) - 2)
                 }
                 .frame(height: 34)
             }
@@ -418,15 +418,15 @@ struct StrainTargetCard: View {
                 let room = 2.2 * scaleHeight / max(w, 1)
                 ZStack(alignment: .topLeading) {
                     if lower > room { label("0", at: 0, width: w, align: .leading) }
-                    label(Int(range.lowerBound).formatted(), at: lower, width: w, color: .strainText)
-                    label(Int(range.upperBound).formatted(), at: upper, width: w, color: .strainText)
+                    label(Int(range.lowerBound).formatted(), at: lower, width: w, color: .exertionText)
+                    label(Int(range.upperBound).formatted(), at: upper, width: w, color: .exertionText)
                     if upper < 1 - room { label(Int(maximum).formatted(), at: 1, width: w, align: .trailing) }
                 }
             }
             .frame(height: scaleHeight)
         }
         .accessibilityElement()
-        .accessibilityLabel("Beanspruchung \(Format.strain(strain)), Zielbereich \(rangeText(range))")
+        .accessibilityLabel("Beanspruchung \(Format.exertion(exertion)), Zielbereich \(rangeText(range))")
     }
 
     private func label(_ text: String, at fraction: Double, width: CGFloat, color: Color = .secondary, align: HorizontalAlignment = .center) -> some View {
@@ -673,7 +673,7 @@ struct WorkoutRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
-                Text(Format.strain(summary.strain.strain)).font(.title3.bold()).fontDesign(.rounded).monospacedDigit()
+                Text(Format.exertion(summary.exertion.exertion)).font(.title3.bold()).fontDesign(.rounded).monospacedDigit()
                 Text("Beanspruchung").font(.caption).foregroundStyle(.secondary)
             }
         }

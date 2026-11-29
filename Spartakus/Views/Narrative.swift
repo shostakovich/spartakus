@@ -1,5 +1,5 @@
 import Foundation
-import StrainCore
+import SpartakusCore
 
 /// German sentences built from the numbers, in one place.
 enum Narrative {
@@ -160,7 +160,7 @@ enum Narrative {
         case .sleep: "\(Format.hm(score.value)) h"
         case .sleepBalance: score.value < 5.0 / 60 ? "keine Schuld" : "\(Format.hm(score.value)) h Schuld"
         case .sleepRegularity: "±\(Int(score.value.rounded())) min"
-        case .previousDayActivity: "Beanspruchung \(Format.strain(score.value))"
+        case .previousDayActivity: "Beanspruchung \(Format.exertion(score.value))"
         case .activityBalance: "Verhältnis \(Format.number(score.value, digits: 2))"
         }
     }
@@ -183,7 +183,7 @@ enum Narrative {
         case .respiratoryRate: "Grundlinie \(Format.number(reference, digits: 1)) /min"
         case .oxygenSaturation: "Grundlinie \(Format.number(reference, digits: 1)) %"
         case .sleep: "Bedarf \(Format.hm(reference)) h"
-        case .previousDayActivity: "üblich \(Format.strain(reference))"
+        case .previousDayActivity: "üblich \(Format.exertion(reference))"
         default: nil
         }
     }
@@ -291,7 +291,7 @@ enum Narrative {
 
     static func autoTagName(_ tag: AutoTag) -> String {
         switch tag {
-        case .highStrain: "Hohe Beanspruchung"
+        case .highExertion: "Hohe Beanspruchung"
         case .lateWorkout: "Spätes Training"
         case .restDay: "Ruhetag"
         case .strength: "Krafttraining"
@@ -304,10 +304,10 @@ enum Narrative {
 
     static func evidence(_ evidence: AutoTagEvidence) -> String {
         switch evidence {
-        case let .strain(strain): "Beanspruchung \(Format.strain(strain)) · ab \(Format.strain(AutoTagConfig().highStrain))"
+        case let .exertion(exertion): "Beanspruchung \(Format.exertion(exertion)) · ab \(Format.exertion(AutoTagConfig().highExertion))"
         case let .lateWorkout(category, end, hours):
             "\(category.label) bis \(Format.clock(end)) · \(hours >= 1 ? "\(Int(hours.rounded())) h" : "\(Int((hours * 60).rounded())) min") vor dem Schlaf"
-        case let .restDay(strain): "Beanspruchung \(Format.strain(strain)) · kein Training"
+        case let .restDay(exertion): "Beanspruchung \(Format.exertion(exertion)) · kein Training"
         case let .strength(minutes): "\(Int(minutes.rounded())) min"
         case let .longWorkout(category, minutes): "\(category.label) · \(Format.hoursOrMinutes(minutes / 60))"
         case let .lateBedtime(start, later): "Eingeschlafen \(Format.clock(start)) · \(Int(later.rounded())) min später als üblich"

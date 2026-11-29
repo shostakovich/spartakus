@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-import StrainCore
+import SpartakusCore
 @testable import SpartakusStore
 
 private let utc = TimeZone(identifier: "UTC")!

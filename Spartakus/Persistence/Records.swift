@@ -1,6 +1,6 @@
 import Foundation
 import SwiftData
-import StrainCore
+import SpartakusCore
 
 @Model
 final class WorkoutRecord {
@@ -319,6 +319,7 @@ final class AnchorRecord {
 final class DailyLoadRecord {
     @Attribute(.unique) var day: String
     var trimp: Double
+    /// The stored name of the day's exertion in the old store.
     var strain: Double
     /// Peak minute heart rate of each workout that day; input of the max HR estimate. nil = not computed yet.
     var workoutPeaks: [Double]?

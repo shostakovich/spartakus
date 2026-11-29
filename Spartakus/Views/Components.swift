@@ -1,8 +1,8 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 extension Color {
-    static let strain = Color(red: 0.184, green: 0.482, blue: 0.965)
+    static let exertion = Color(red: 0.184, green: 0.482, blue: 0.965)
     static let sleep = Color(light: 0x7B5CF0, dark: 0x9D7BFF)
 
     static func recovery(_ zone: RecoveryZone?) -> Color {
@@ -159,7 +159,7 @@ extension ACWRBand {
 
 enum Format {
     /// Rounded down, so a shown number never names a level the day has not reached.
-    static func strain(_ value: Double) -> String { Int(value.rounded(.down)).formatted() }
+    static func exertion(_ value: Double) -> String { Int(value.rounded(.down)).formatted() }
 
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())

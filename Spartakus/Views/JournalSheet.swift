@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Tags for one day. Auto tags are pre-checked and can be turned off; manual tags count from saving on,
 /// unpicked ones as "no".

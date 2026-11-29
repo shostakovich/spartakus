@@ -2,7 +2,7 @@ import AuthenticationServices
 import CryptoKit
 import Foundation
 import Security
-import StrainCore
+import SpartakusCore
 #if canImport(UIKit)
 import UIKit
 #elseif canImport(AppKit)

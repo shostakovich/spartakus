@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Need, debt, regularity and lowest heart rate of the night that ended on the selected day.
 struct SleepDetailView: View {
@@ -114,8 +114,8 @@ struct SleepDetailView: View {
             Text(Narrative.sleepVersusNeed(slept: slept, need: need.totalHours)).font(.subheadline).foregroundStyle(.secondary)
             VStack(spacing: 8) {
                 needRow(.sleep, "Basis", "aus Einstellungen", Format.hm(need.baseHours))
-                needRow(.strain, "Beanspruchung", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "keine bekannt",
-                        Format.signedHM(need.strainHours))
+                needRow(.exertion, "Beanspruchung", need.previousDayExertion.map { "\(Format.exertion($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "keine bekannt",
+                        Format.signedHM(need.exertionHours))
                 needRow(.harm, "Schuld", need.paybackHours < need.debtBeforeHours * 0.2 - 1e-6
                             ? "höchstens \(Format.hm(need.paybackHours)) je Nacht"
                             : "⅕ von \(Format.hm(need.debtBeforeHours)) Schuld",

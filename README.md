@@ -1,22 +1,22 @@
 # Spartakus
 
-A personal iOS / iPadOS / macOS app that turns Oura Ring and Apple Health data into **Beanspruchung** (`strain` in
+A personal iOS / iPadOS / macOS app that turns Oura Ring and Apple Health data into **Beanspruchung** (`exertion` in
 the code), **Tagesform** (`recovery`) and **training load**. SwiftUI, Swift 6, SQLite through GRDB (the only
 third-party dependency), iOS 18+ / macOS 15+. UI labels are German.
 
 ```
 Spartakus.xcodeproj      app project (one multiplatform target)
 Spartakus/               app: HealthKit importer, CloudKit, Oura OAuth glue, SwiftUI views
-StrainCore/              Swift package, Foundation only: models, dedup, calculations, Oura client, sync
+SpartakusCore/              Swift package, Foundation only: models, dedup, calculations, Oura client, sync
 SpartakusStore/          Swift package: the local SQLite database (GRDB)
 Config/                  entitlements (iOS and macOS)
-scripts/test-core.sh     runs the StrainCore tests
+scripts/test-core.sh     runs the SpartakusCore tests
 scripts/test-store.sh    runs the SpartakusStore tests
 ```
 
-All logic that can be wrong in interesting ways (dedup, strain, recovery, load, sleep need and debt, journal
+All logic that can be wrong in interesting ways (dedup, exertion, recovery, load, sleep need and debt, journal
 auto tags and impact analysis, Oura OAuth/import, sleep session building, sync orchestration, recomputing
-cached days) lives in `StrainCore` and is tested with `swift test`; the database is `SpartakusStore`, tested
+cached days) lives in `SpartakusCore` and is tested with `swift test`; the database is `SpartakusStore`, tested
 against a database in memory. The app target only adapts HealthKit, CloudKit, Keychain and
 `ASWebAuthenticationSession` to the protocols defined there.
 
@@ -36,7 +36,7 @@ Command line:
 ```sh
 xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
-./scripts/test-core.sh        # = swift test in StrainCore
+./scripts/test-core.sh        # = swift test in SpartakusCore
 ./scripts/test-store.sh       # = swift test in SpartakusStore
 ```
 
@@ -55,7 +55,7 @@ If `xcode-select` points at the Command Line Tools, prefix with
 
 The simulator has no Apple Health, and CloudKit day packages don't reach it. Launched with `--demo`, the app
 shows invented data instead: fourteen months of nights, three months of heart rate and workouts, a journal and
-a running beta-blocker phase (`DemoData` in `StrainCore`). The same moment always gives the same data.
+a running beta-blocker phase (`DemoData` in `SpartakusCore`). The same moment always gives the same data.
 
 ```sh
 xcrun simctl launch --terminate-running-process booted de.rocu.spartakus --demo   # iPhone or iPad simulator
@@ -108,13 +108,13 @@ same refresh token, and stores the rotated token right away. Tokens are kept in 
 
 Notes: unapproved Oura applications are limited to 10 users, which is fine for personal use. Oura's docs do not
 say whether custom URL schemes are accepted as redirect URIs; if the portal rejects `spartakus://oauth/oura`,
-tell me and we switch to a universal-link redirect. The v2 field names in `StrainCore/Sources/StrainCore/Oura/OuraModels.swift`
+tell me and we switch to a universal-link redirect. The v2 field names in `SpartakusCore/Sources/SpartakusCore/Oura/OuraModels.swift`
 follow the public v2 API; every field except the IDs and timestamps is optional, so missing fields don't break
 decoding.
 
 ## Data model and sync
 
-Every source maps to three canonical models in `StrainCore`, each carrying `source` + `sourceRecordID`:
+Every source maps to three canonical models in `SpartakusCore`, each carrying `source` + `sourceRecordID`:
 `Workout`, `HeartRateSample`, `NightlyRecovery` (plus `DailyActivity` for active energy, `VitalSample` for
 walking heart rate, heart rate recovery after 1 min and VO₂max, `MindfulSession` for HealthKit mindful
 minutes and `DaylightSample` for the Apple Watch's time in daylight, all read from HealthKit for the last 3 years).
@@ -218,7 +218,7 @@ Each device has a role (*Einstellungen → iCloud → Rolle dieses Geräts*, sto
 - **Empfänger** (default on Mac and iPad): imports nothing itself. `CloudImporter` fetches changed packages a page
   at a time with a CloudKit server change token (like an anchor), stores each page with its token, and each
   package replaces everything the receiver has for that day, so it mirrors the source device; a deleted package
-  empties its day in the time zone it came in (a day it never received has nothing to empty). Dedup, strain, recovery and load then run locally as usual. A
+  empties its day in the time zone it came in (a day it never received has nothing to empty). Dedup, exertion, recovery and load then run locally as usual. A
   track is fetched the first time its training is opened and kept.
 
 CloudKit layout: container `iCloud.de.rocu.spartakus`, private database, zone `Spartakus2`, record types
@@ -264,7 +264,7 @@ result).
   everything; walking ↔ hiking, running ↔ hiking and strength ↔ cardio are also compatible.
 - Records of the same source follow the same rules: two Garmin devices both appear as "Garmin via Health", and
   Garmin Connect sometimes writes a workout twice. Back-to-back workouts never merge because they don't overlap.
-- A merged workout spans all of its members (earliest start to latest end); its strain is computed over that
+- A merged workout spans all of its members (earliest start to latest end); its exertion is computed over that
   span, so a late-started recording on the primary device doesn't shorten the workout.
 - Clustering is greedy in priority order: the best source seeds a cluster, and every later record joins the
   cluster whose *primary* it matches best. Matching against the primary (not any member) prevents chains
@@ -305,7 +305,7 @@ them have. The file holds health data and goes only where the user saves it; the
 
 **Heart rate** (`HeartRateDeduplicator`): samples go into 1-minute buckets. Per bucket only *one* source is used:
 first a source that recorded a workout covering that minute (dense workout HR beats sparse all-day HR), then
-source priority, then sample count. Strain and zones use every sample of that source (`readings`); the night's
+source priority, then sample count. Exertion and zones use every sample of that source (`readings`); the night's
 lowest heart rate and its curve use the minute's mean (`deduplicate`). Nothing is ever summed across sources.
 
 **Nights** (`NightlyRecoveryResolver`): one `NightlyRecovery` per night (keyed by wake-up day). Oura API is
@@ -317,23 +317,23 @@ Tested cases include: one ride from three sources, Garmin API beating everything
 touching workouts within the ±5 min tolerance, a long ride containing a short Oura walk, a late-started Watch
 ride plus a duplicated Garmin ride, two devices of the same source, partial overlaps
 around the 0.5 threshold, time zone labels and a DST switch, no chaining, re-sync after detach/merge, and the
-full day pipeline (three copies of a ride produce the same strain as one).
+full day pipeline (three copies of a ride produce the same exertion as one).
 
 ## Scores
 
-All formulas are in `StrainCore/Sources/StrainCore/Calculations`, the parameters in `MetricsSettings` and the
+All formulas are in `SpartakusCore/Sources/SpartakusCore/Calculations`, the parameters in `MetricsSettings` and the
 config structs next to each formula.
 
 **Heart-rate bounds.** Max HR = 208 − 0.7 × age, or manual, or from workouts (held peaks, see medication phases
 below; `DECISIONS.md`, 8). Resting HR = override, else the median nightly lowest HR of the last 30 nights. With
 medication phases both come from the phase the day lies in.
 
-**Strain (Beanspruchung, 0–100).** Banister TRIMP per minute over the whole day:
+**Exertion (Beanspruchung, 0–100).** Banister TRIMP per minute over the whole day:
 `TRIMP = Σ Δt[min] · HRr · a · e^(b · HRr)` with `HRr = (HR − rest) / (max − rest)`,
 a/b = 0.64/1.92 (male), 0.86/1.67 (female), averaged when unspecified. Minutes below 15 % HRR count zero so
 sitting and sleep don't accumulate. A sample holds until the next one, at most 10 min (sparse Oura data is
-5-minutely). Strain = `100 · (1 − e^(−TRIMP / k))` with k = 250 / ln 7 ≈ 128.5, so TRIMP 250 → 86
-(`DECISIONS.md`, 11). The app shows it rounded down. Per-workout strain uses the same formula over the workout window. Days are local calendar days; workouts belong to the day they
+5-minutely). Exertion = `100 · (1 − e^(−TRIMP / k))` with k = 250 / ln 7 ≈ 128.5, so TRIMP 250 → 86
+(`DECISIONS.md`, 11). The app shows it rounded down. Per-workout exertion uses the same formula over the workout window. Days are local calendar days; workouts belong to the day they
 start in (in their own time zone if known).
 
 **Recovery (Tagesform, 0–100).** A weighted mean of contributor scores, like Oura's readiness (`RecoveryCalculator`,
@@ -349,7 +349,7 @@ Optimal ≥ 85, Gut ≥ 70, Mäßig ≥ 60, Achtung < 60:
 | Schlafbalance | debt after the night (14 nights) | 0.10 |
 | HRV letzte Nacht | ln(HRV) of the night | 0.08 |
 | Körpertemperatur | \|deviation\| beyond 0.3 °C | 0.08 |
-| Aktivität vom Vortag | yesterday's strain − mean of the 28 days before | 0.06 |
+| Aktivität vom Vortag | yesterday's exertion − mean of the 28 days before | 0.06 |
 | Schlafzeitenkonstanz | mean minutes off the usual sleep start and wake time, 7 nights | 0.05 |
 | Aktivitätsbalance | ACWR of yesterday | 0.04 |
 | Atemfrequenz | breaths/min while asleep | 0.03 |
@@ -368,9 +368,9 @@ personal band (±2 robust SD; temperature ±0.6 °C), like Apple's vitals. "Auff
 direction that hurts.
 
 **Sleep need and debt** (`Sleep.swift`, constants in `SleepConfig`, not persisted). Need of a night =
-`sleepNeedHours` + 0.18 min per strain point of the day before + ⅕ of the debt before the night, at most 45 min
+`sleepNeedHours` + 0.18 min per exertion point of the day before + ⅕ of the debt before the night, at most 45 min
 (a big debt is paid back over several nights, not with an 11-hour night). Debt = running sum
-over the last 14 nights of (base + strain part − slept), floored at 0 after every night; nights without data add
+over the last 14 nights of (base + exertion part − slept), floored at 0 after every night; nights without data add
 nothing. The payback is left out of the deficits on purpose, so sleeping the full need actually reduces the debt.
 "Nach Plan in N Nächten halbiert" simulates nights that get their full need. Sleep performance (Schlaf ring) is
 slept / need of that night.
@@ -384,15 +384,15 @@ shorten tonight's remaining need and so move the bedtime later. A source's night
 half as long as the longest night another source saw.
 
 **Recovery and the dynamic need** (`DECISIONS.md`, 1). The sleep contributor compares with the need of that very
-night, so past recovery values change when strain or earlier nights change. `MetricsEngine.recoveryHistory`
-builds the inputs (nights, needs, strains, ACWR, sleep times) once and scores every night against its own window
+night, so past recovery values change when exertion or earlier nights change. `MetricsEngine.recoveryHistory`
+builds the inputs (nights, needs, exertions, ACWR, sleep times) once and scores every night against its own window
 in linear time (used by the journal analysis).
 
 **Regularity.** Last night's sleep start and wake-up against the medians of the 14 nights before, on an axis of
 minutes since noon of the day before the wake-up (medians work across midnight). At least 3 nights.
 
 **Bedtime.** Learned wake time (median of the last 14 nights of the same kind, workday or weekend by wake-up day,
-within 90 days; all nights when fewer than 3) − tonight's need (strain of today so far, debt after last night) −
+within 90 days; all nights when fewer than 3) − tonight's need (exertion of today so far, debt after last night) −
 typical latency (median time in bed − asleep of the last 14 nights, 12 min without data). The result stays within
 30 min of the usual bedtime (median sleep start of the same nights − latency): regular times matter more than
 paying back debt in one night. When that cuts the need short, the card says so and shows the ideal time.
@@ -404,8 +404,8 @@ window; "spät" when it lies in the second half of the night. Cached per night w
 **Journal** (`Journal/`). Per day a set of manual tag ids and `confirmed` (saved). Default catalog: Alkohol,
 Spätes Essen, Bildschirm im Bett, Stress, Magnesium, Koffein spät, Spät gearbeitet, Sauna, Reise, Krank, Lesen im
 Bett, Viel Zucker, Massage, Schlafmaske, plus custom tags. Auto tags are derived from data, also for the past, and
-can be turned off per day: Hohe Beanspruchung (strain ≥ 65), Spätes Training (a workout ends < 3 h before the sleep start),
-Ruhetag (strain < 30, no workout), Krafttraining, Langes Training (≥ 90 min), Spät ins Bett (sleep start ≥ 45 min
+can be turned off per day: Hohe Beanspruchung (exertion ≥ 65), Spätes Training (a workout ends < 3 h before the sleep start),
+Ruhetag (exertion < 30, no workout), Krafttraining, Langes Training (≥ 90 min), Spät ins Bett (sleep start ≥ 45 min
 after the 14-night median), Yoga (mobility workouts), Meditation (mindful minutes > 0). Tags never change a
 baseline; medication phases stay a separate concept (`DECISIONS.md`, 2).
 
@@ -470,7 +470,7 @@ times for Berlin), with polar day and night; twilight doesn't count. A training 
 time zone (`TimeZoneReference`: a city for common zones, otherwise the standard offset's longitude). Watch samples
 reaching into a training count with their share inside it. Indoor trainings never count.
 
-**Target strain.** Recovery sets the base (green 65–85 push, yellow 50–65 hold, red 20–45 recover, calibrating
+**Target exertion.** Recovery sets the base (green 65–85 push, yellow 50–65 hold, red 20–45 recover, calibrating
 40–55). ACWR adjusts it: high → recover (30–50, or 20–40 when red), caution → −10 and no push, low + green → +5.
 The suggestion converts the TRIMP missing to the middle of the range into minutes at the middle of zone 2
 (zone 3 if that would exceed 2 h), e.g. "~45 min Zone 2". Zones are 50/60/70/80/90 % of max HR.
@@ -485,7 +485,7 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
   HealthKit (`HistoryBackfill.nights`), vitals for 3 years. Trainings are backfilled for 10 years too
   (`HistoryBackfill.trainings`): first the regular window again without heart rate, so stored trainings get newer
   facts, then a quarter per chunk with every heart-rate sample inside each training and its track. All-day heart rate follows as far back as the nights (`HistoryBackfill.heartRate`). Days before the first
-  all-day heart rate get their trainings with effort and peaks, but no day strain, training load or journal auto
+  all-day heart rate get their trainings with effort and peaks, but no day exertion, training load or journal auto
   tags (`DerivedDays`). The first sync on a new database and the iCloud upload of ten years take a while, mostly
   at night on power.
 - Heart rate Health deletes more than a week back stays until "Komplett neu synchronisieren".
@@ -503,6 +503,6 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
   no start location of its own.
 - The app icon is empty.
 - The journal analysis is a correlation of the morning after; it says nothing about causes, and with few days the
-  intervals are wide. Day strain and Tiefpunkt only exist from the first all-day heart rate on; older days only
+  intervals are wide. Day exertion and Tiefpunkt only exist from the first all-day heart rate on; older days only
   have the effort of their trainings.
 - Not drawn yet: empty and first-run states of the journal, a widget for the bedtime.

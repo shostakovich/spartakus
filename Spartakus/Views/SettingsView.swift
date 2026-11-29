@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model

@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Max HR source, resting HR and zones. In a medication phase the values belong to that phase,
 /// otherwise to the profile.

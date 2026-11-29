@@ -57,12 +57,12 @@ appears at the top of Heute and in the sheet for a failed action.
 | `igel-warmup` | No night yet, while the first sync runs | Standing, leaning to one side in a stretch, one paw over the head | 140 pt | "Ich wärme mich kurz auf." |
 | `igel-measure` | Calibration, a baseline is forming | Sitting, his head tilted towards his left wristband as if it were a watch | 96 pt | "Ich lerne dich noch kennen. Zahlen gibt es bald." |
 | `igel-proud` | A reached goal | Sitting cross-legged, right arm flexed, as on the icon | 96 pt | "Ziel erreicht. Den Rest des Tages rollen wir uns ein." |
-| `igel-rest` | A rest day; strain above the target | Lying on his back on the towel, paws behind the head, eyes closed, content | 96 pt | "Die Woche war hart genug. Heute locker." |
+| `igel-rest` | A rest day; exertion above the target | Lying on his back on the towel, paws behind the head, eyes closed, content | 96 pt | "Die Woche war hart genug. Heute locker." |
 | `igel-sleep` | From an hour before bedtime | Curled up asleep on his side, the headband slipped over his eyes like a sleep mask, the towel as a blanket | 96 pt | "Stirnband ab. Gleich ist Winterschlaf." |
 | `igel-leaves` | A red day | Peeking out from under a small heap of autumn leaves, only head and paws showing | 96 pt | "Heute wie im November: Laub drüber und Ruhe." |
 | `igel-oops` | The sheet for a failed action | Sitting, the headband askew over one eye, both paws raised in a shrug | 96 pt | "Hoppla. Das ging daneben." |
 
-Which moment applies is decided in `IgelMoment` (`StrainCore`); the lines are in `Narrative.igelLine`.
+Which moment applies is decided in `IgelMoment` (`SpartakusCore`); the lines are in `Narrative.igelLine`.
 
 `igel-bust` is shown small. It needs big shapes: the face, the headband and the first row of spines must read at
 56 pt.

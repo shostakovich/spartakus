@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		5A0000000000000000000010 /* StrainCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000011 /* StrainCore */; };
+		5A0000000000000000000010 /* SpartakusCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000011 /* SpartakusCore */; };
 		5A0000000000000000000013 /* SpartakusStore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000014 /* SpartakusStore */; };
 /* End PBXBuildFile section */
 
@@ -30,7 +30,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				5A0000000000000000000010 /* StrainCore in Frameworks */,
+				5A0000000000000000000010 /* SpartakusCore in Frameworks */,
 				5A0000000000000000000013 /* SpartakusStore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -76,7 +76,7 @@
 			);
 			name = Spartakus;
 			packageProductDependencies = (
-				5A0000000000000000000011 /* StrainCore */,
+				5A0000000000000000000011 /* SpartakusCore */,
 				5A0000000000000000000014 /* SpartakusStore */,
 			);
 			productName = Spartakus;
@@ -109,7 +109,7 @@
 			mainGroup = 5A0000000000000000000050;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				5A0000000000000000000012 /* XCLocalSwiftPackageReference "StrainCore" */,
+				5A0000000000000000000012 /* XCLocalSwiftPackageReference "SpartakusCore" */,
 				5A0000000000000000000015 /* XCLocalSwiftPackageReference "SpartakusStore" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -289,9 +289,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		5A0000000000000000000012 /* XCLocalSwiftPackageReference "StrainCore" */ = {
+		5A0000000000000000000012 /* XCLocalSwiftPackageReference "SpartakusCore" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = StrainCore;
+			relativePath = SpartakusCore;
 		};
 		5A0000000000000000000015 /* XCLocalSwiftPackageReference "SpartakusStore" */ = {
 			isa = XCLocalSwiftPackageReference;
@@ -300,10 +300,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		5A0000000000000000000011 /* StrainCore */ = {
+		5A0000000000000000000011 /* SpartakusCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 5A0000000000000000000012 /* XCLocalSwiftPackageReference "StrainCore" */;
-			productName = StrainCore;
+			package = 5A0000000000000000000012 /* XCLocalSwiftPackageReference "SpartakusCore" */;
+			productName = SpartakusCore;
 		};
 		5A0000000000000000000014 /* SpartakusStore */ = {
 			isa = XCSwiftPackageProductDependency;

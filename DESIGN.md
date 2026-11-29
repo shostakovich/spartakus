@@ -14,9 +14,9 @@ colors:
   recovery-green: "#34C759"
   recovery-yellow: "#FFCC00"
   recovery-red: "#FF3B30"
-  strain: "#2F7BF6"
-  strain-text: "#1F5FD0"
-  strain-text-dark: "#6FA6FF"
+  exertion: "#2F7BF6"
+  exertion-text: "#1F5FD0"
+  exertion-text-dark: "#6FA6FF"
   sleep: "#7B5CF0"
   sleep-dark: "#9D7BFF"
   sleep-text: "#5B3FC4"
@@ -170,7 +170,7 @@ the contributor level "Gut"; they never share a card.
   dark: zones are intensity, and they are what Beanspruchung is made of. The training's heart-rate chart puts them as
   bands behind the ink line, on a scale from zone 1 to the max heart rate, the same on every training; the time
   in each zone is a band under it in the same ramp, with its bpm range. An empty zone shows only its track.
-- **Sports** keep a slot by how often the user does them over the whole history (`SportPalette` in StrainCore,
+- **Sports** keep a slot by how often the user does them over the whole history (`SportPalette` in SpartakusCore,
   `Color.sport(_:in:)`, `Color.sportSlots`: blue, teal, ochre), never by their rank in the period shown or the
   filter. The same colour marks the sport in the bars, the legend, the training history and the workouts on
   Heute and Beanspruchung. Everything else is grey: "Andere", or the sport's own name when it is the only one (a
@@ -183,7 +183,7 @@ the contributor level "Gut"; they never share a card.
 
 - **Colour is never the text.** A status colour (Tagesform's zones, contributor levels, zones, sports) sits in a
   ring, a bar or a dot (`LegendDot`); the word next to it keeps a label colour. Only the darker text variants of
-  harm, help, Beanspruchung and Schlaf (`harmText`, `helpText`, `strainText`, `sleepText`) may colour a number or a
+  harm, help, Beanspruchung and Schlaf (`harmText`, `helpText`, `exertionText`, `sleepText`) may colour a number or a
   word, because they pass contrast on the card.
 - **A colour follows the state, not the element.** A marker for a good moment is help, for a bad one harm, on
   every device: the nadir, the wake time, the HRV status.
@@ -253,7 +253,7 @@ else is striped.
 ### The Igel
 
 - **`IgelGreeting`**: he and one line in a speech bubble, at the top of Heute, for today only. Which moment it is
-  comes from `IgelMoment` (in `StrainCore`, tested); `Narrative.igelLine` gives the moment its one sentence and
+  comes from `IgelMoment` (in `SpartakusCore`, tested); `Narrative.igelLine` gives the moment its one sentence and
   `IgelPicture` its one picture, so line and picture cannot come apart. His voice: a trainer with humour who likes
   a good night as much as a hard session. The factual sentence under him stays factual.
 - On an ordinary day he is the bust at 56 pt, on a disc in the card colour. In a moment a pose takes the bust's
