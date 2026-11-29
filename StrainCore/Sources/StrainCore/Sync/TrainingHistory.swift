@@ -2,15 +2,12 @@ import Foundation
 
 /// Heart rate of old trainings, loaded with the training history.
 public enum WorkoutHeartRate {
-    /// The samples inside `workouts`, one per source and minute (the granularity dedup works on), marked as
-    /// workout heart rate. Their ids are stable, so loading a chunk again replaces them.
-    public static func condense(_ samples: [HeartRateSample], inside workouts: [Workout]) -> [HeartRateSample] {
+    /// Every sample inside `workouts`, marked as workout heart rate. Samples carry their series identity, so loading
+    /// a chunk again replaces them.
+    public static func inside(_ samples: [HeartRateSample], workouts: [Workout]) -> [HeartRateSample] {
         let windows = workouts.map(\.interval).merged()
-        let inside = samples.filter { sample in contains(windows, sample.timestamp) }
-        return PackedHeartRate.pack(inside).flatMap { $0.unpacked() }.map { sample in
-            var sample = sample
-            sample.context = .workout
-            return sample
+        return samples.filter { sample in contains(windows, sample.timestamp) }.map { sample in
+            HeartRateSample(seriesSource: sample.source, bundleID: sample.sourceBundleID, timestamp: sample.timestamp, bpm: sample.bpm, context: .workout)
         }
     }
 

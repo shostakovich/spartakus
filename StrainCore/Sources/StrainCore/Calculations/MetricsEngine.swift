@@ -174,15 +174,26 @@ public struct MetricsEngine: Sendable {
         boundsResolver.profile(nights: nights, asOf: day, workoutPeaks: workoutPeaks)
     }
 
-    public func maxHeartRate(in segment: PhaseSegment, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
-        boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks)
+    public func maxHeartRate(asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
+        boundsResolver.maxHeartRate(in: schedule.segment(on: day), asOf: day, workoutPeaks: workoutPeaks)
     }
 
-    /// The max HR each phase calculates with, for the phase list.
-    public func maxHeartRates(workoutPeaks: [WorkoutPeak]) -> [UUID: MaxHeartRateEstimate] {
+    /// The max HR each phase calculates with on its last day (today for a running one), for the phase list.
+    public func maxHeartRates(workoutPeaks: [WorkoutPeak], today: LocalDate) -> [UUID: MaxHeartRateEstimate] {
         Dictionary(schedule.segments.compactMap { segment in
-            segment.phase.map { ($0.id, maxHeartRate(in: segment, workoutPeaks: workoutPeaks)) }
+            segment.phase.map { ($0.id, boundsResolver.maxHeartRate(in: segment, asOf: min(segment.end ?? today, today), workoutPeaks: workoutPeaks)) }
         }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Days computed with a max heart rate that `peaks` no longer give: a late or changed peak moves the estimate
+    /// of the days whose window holds it, and of earlier days that bridged with the segment's first estimate.
+    /// `used` is the max heart rate each stored day was computed with.
+    public func staleMaxHeartRateDays(used: [LocalDate: Double], peaks: [WorkoutPeak]) -> Set<LocalDate> {
+        Set(used.compactMap { day, value in maxHeartRate(asOf: day, workoutPeaks: peaks).value == value ? nil : day })
+    }
+
+    var peakFinder: WorkoutPeakFinder {
+        WorkoutPeakFinder(config: settings.medication.config.maxHeartRate)
     }
 
     var recoveryCalculator: RecoveryCalculator {
@@ -251,10 +262,10 @@ public struct MetricsEngine: Sendable {
             .detect(nights: nights, asOf: day, segment: schedule.segment(on: day))
     }
 
-    /// Peak minute heart rate of each workout of a computed day, the input of the max HR estimate.
+    /// The held peak of each training of a computed day, the input of the max HR estimate.
     public func workoutPeaks(_ computation: DayComputation) -> [WorkoutPeak] {
         computation.workouts.compactMap { summary in
-            summary.strain.maxHeartRate.map { WorkoutPeak(day: computation.strain.day, bpm: $0) }
+            summary.strain.peak.map { WorkoutPeak(day: computation.strain.day, bpm: $0) }
         }
     }
 
@@ -267,15 +278,34 @@ public struct MetricsEngine: Sendable {
         return HeartRateDeduplicator(priority: settings.workoutPriority).deduplicate(samples, workoutWindows: windows)
     }
 
+    /// What strain and zones are computed from: every sample of the source chosen per minute (DECISIONS.md, 8).
+    /// The night's lowest heart rate and its curve use minute means (`heartRateMinutes`).
+    public func heartRatePoints(_ samples: [HeartRateSample], clusters: [WorkoutCluster]) -> [HeartRateMinute] {
+        let windows = clusters.flatMap { $0.members.map(WorkoutWindow.init) }
+        return HeartRateDeduplicator(priority: settings.workoutPriority).readings(samples, workoutWindows: windows)
+    }
+
     /// `workouts` and `heartRates` should cover the day plus a margin so clusters at the day boundary are complete.
     public func compute(day: LocalDate, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
                         bounds: HeartRateBounds) -> DayComputation {
-        let calculator = strainCalculator(bounds)
+        compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: { _ in bounds })
+    }
+
+    /// Peaks don't depend on the bounds, so they come first: `bounds` gets the day's own peaks, which count for
+    /// its max heart rate.
+    public func compute(day: LocalDate, workouts: [Workout], heartRates: [HeartRateSample], overrides: [DedupOverride],
+                        bounds: ([WorkoutPeak]) -> HeartRateBounds) -> DayComputation {
         let allClusters = clusters(workouts, overrides: overrides)
-        let minutes = heartRateMinutes(heartRates, clusters: allClusters)
-        let summaries = allClusters
-            .filter { $0.localDay(fallback: timeZone) == day }
-            .map { summary($0, strain: calculator.workoutStrain(over: $0.interval, minutes: minutes)) }
+        let dayClusters = allClusters.filter { $0.localDay(fallback: timeZone) == day }
+        let finder = peakFinder
+        let peaks = dayClusters.map { finder.peak(heartRates, in: $0.interval) }
+        let calculator = strainCalculator(bounds(peaks.compactMap { $0.map { WorkoutPeak(day: day, bpm: $0) } }))
+        let minutes = heartRatePoints(heartRates, clusters: allClusters)
+        let summaries = zip(dayClusters, peaks).map { cluster, peak in
+            var strain = calculator.workoutStrain(over: cluster.interval, minutes: minutes)
+            strain.peak = peak
+            return summary(cluster, strain: strain)
+        }
         return DayComputation(strain: calculator.dayStrain(minutes, day: day, timeZone: timeZone), workouts: summaries)
     }
 
@@ -285,8 +315,15 @@ public struct MetricsEngine: Sendable {
                           nightHeartRates: [HeartRateSample] = [], hasDayValues: Bool = true) -> Dashboard {
         let resolved = resolvedNights(nights)
         let naps = naps(nights, nights: resolved)
-        let bounds = bounds(nights: resolved, asOf: day, workoutPeaks: workoutPeaks)
-        let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides, bounds: bounds)
+        // The day's own peaks count for its max heart rate; the stored ones of the day may be from before them.
+        let otherPeaks = workoutPeaks.filter { $0.day != day }
+        var peaks = otherPeaks
+        var bounds = HeartRateBounds(max: 0, resting: 0)
+        let computation = compute(day: day, workouts: workouts, heartRates: heartRates, overrides: overrides) { dayPeaks in
+            peaks = otherPeaks + dayPeaks
+            bounds = self.bounds(nights: resolved, asOf: day, workoutPeaks: peaks)
+            return bounds
+        }
         let dayStrain = hasDayValues ? computation.strain : nil
         var strains = strains(loads.filter { $0.day != day })
         strains[day] = dayStrain?.strain
@@ -308,7 +345,7 @@ public struct MetricsEngine: Sendable {
             day: day, strain: dayStrain, workouts: computation.workouts, recovery: recovery, night: night,
             sleepPerformance: needs.sleptHours(for: day).map { min(100, 100 * $0 / needs.need(for: day).totalHours) },
             target: target, load: loadPoint, bounds: bounds, segment: segment,
-            maxHeartRate: boundsResolver.maxHeartRate(in: segment, workoutPeaks: workoutPeaks),
+            maxHeartRate: boundsResolver.maxHeartRate(in: segment, asOf: day, workoutPeaks: peaks),
             jump: restingHeartRateJump(nights: resolved, asOf: day),
             recentNights: (0..<7).map { offset in
                 let past = day.adding(days: -offset)
@@ -327,12 +364,11 @@ public struct MetricsEngine: Sendable {
         let allClusters = clusters(workouts, overrides: overrides)
         guard let cluster = allClusters.first(where: { $0.id == clusterID || $0.memberRefs.map(\.description).contains(clusterID) }) else { return nil }
         let bounds = bounds(nights: resolvedNights(nights), asOf: cluster.localDay(fallback: timeZone), workoutPeaks: workoutPeaks)
-        let minutes = heartRateMinutes(heartRates, clusters: allClusters)
+        let minutes = heartRatePoints(heartRates, clusters: allClusters)
         let inWorkout = minutes.filter { cluster.interval.contains($0.start) }
-        return WorkoutDetail(
-            summary: summary(cluster, strain: strainCalculator(bounds).workoutStrain(over: cluster.interval, minutes: minutes)),
-            heartRate: inWorkout, zones: HeartRateZones(maxHeartRate: bounds.max)
-        )
+        var strain = strainCalculator(bounds).workoutStrain(over: cluster.interval, minutes: minutes)
+        strain.peak = peakFinder.peak(heartRates, in: cluster.interval)
+        return WorkoutDetail(summary: summary(cluster, strain: strain), heartRate: inWorkout, zones: HeartRateZones(maxHeartRate: bounds.max))
     }
 
     private func summary(_ cluster: WorkoutCluster, strain: WorkoutStrain) -> WorkoutSummary {

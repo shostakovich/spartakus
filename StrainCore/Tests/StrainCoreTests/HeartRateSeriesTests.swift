@@ -76,6 +76,8 @@ struct HeartRateSeriesTests {
         let compressed = try (Data(bytes) as NSData).compressed(using: .zlib) as Data
         #expect(throws: (any Error).self) { try HeartRateSeries(key: key, encoded: compressed) }
         #expect(throws: (any Error).self) { try WorkoutTrack(workout: SourceRef(source: .appleWatch, recordID: "w"), encoded: compressed) }
+        let packed = PackedSeries(source: .appleWatch, bundleID: nil, start: .max, deltas: [1], tenths: [600], contexts: [0])
+        #expect(throws: (any Error).self) { try packed.unpacked() }
     }
 
     @Test func refusesANewerFormat() throws {

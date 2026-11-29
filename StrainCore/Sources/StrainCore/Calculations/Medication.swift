@@ -10,7 +10,7 @@ public enum MedicationKind: String, Codable, Sendable, CaseIterable {
 public enum MaxHeartRateSource: String, Codable, Sendable, CaseIterable {
     /// 208 − 0.7 × age.
     case formula
-    /// A high minute value from the workouts of the same phase.
+    /// The held peaks of the trainings of the same phase (`MaxHeartRateConfig`).
     case workouts
     case manual
 }
@@ -56,10 +56,9 @@ public struct MedicationConfig: Sendable, Hashable {
     /// Nights before the jump that form its baseline (median).
     public var jumpBaselineDays = 30
     public var jumpMinimumBaselineNights = 7
-    /// Workouts a phase needs before its max HR is estimated from them.
+    /// Trainings with a peak a day's window needs before its max HR is estimated from them.
     public var minimumWorkoutsForMaxHeartRate = 8
-    /// The estimate is this percentile (nearest rank) of the per-workout peak minute values.
-    public var workoutPeakPercentile = 0.9
+    public var maxHeartRate = MaxHeartRateConfig()
     /// In beta-blocker phases resting HR is capped by the drug, so its recovery weight is multiplied by this
     /// before the weights are normalised again.
     public var betaBlockerRestingHeartRateFactor = 1.0 / 3
@@ -178,7 +177,95 @@ public struct MedicationSchedule: Sendable, Hashable {
     }
 }
 
-/// One deduplicated workout's highest minute heart rate.
+/// How a training's peak and the max heart rate from trainings are found (DECISIONS.md, 8). Assumptions, not
+/// medical constants; not persisted, so a changed default reaches every device.
+public struct MaxHeartRateConfig: Sendable, Hashable {
+    /// A peak is the highest heart rate held this long, within one source.
+    public var holdSeconds: TimeInterval = 10
+    /// Only sources that record at least this often inside a training give a peak; coarser ones can't show
+    /// a held value.
+    public var fineSpacing: TimeInterval = 10
+    /// A peak reached by rising more than `maxRise` bpm within `riseSeconds` is a sensor artefact.
+    public var maxRise = 25.0
+    public var riseSeconds: TimeInterval = 5
+    /// Two sources whose peaks of one training differ by more than this: the lower one counts.
+    public var sourceSpread = 15.0
+    /// A day's estimate reads the peaks of this many days up to it.
+    public var windowDays = 730
+    /// The estimate is the k-th highest peak of the window, k = `rankBase` + n / `rankStep`: a few outliers in a
+    /// long history can't lift it.
+    public var rankBase = 2
+    public var rankStep = 50
+
+    public init() {}
+
+    public func rank(of count: Int) -> Int { rankBase + count / rankStep }
+}
+
+/// Finds a training's peak: the highest heart rate a fine source held for `holdSeconds`.
+public struct WorkoutPeakFinder: Sendable {
+    public var config: MaxHeartRateConfig
+    public init(config: MaxHeartRateConfig = .init()) {
+        self.config = config
+    }
+
+    /// nil when no fine source shows a plausible held peak inside `interval`.
+    public func peak(_ samples: [HeartRateSample], in interval: DateInterval) -> Double? {
+        // One run per source and app, as series keep them: two apps under one source must not hold a peak together.
+        let bySource = Dictionary(grouping: samples.filter { interval.contains($0.timestamp) && (25...250).contains($0.bpm) }) {
+            HeartRateSeriesKey(day: LocalDate(year: 2000, month: 1, day: 1), source: $0.source, bundleID: $0.sourceBundleID)
+        }
+        let peaks = bySource.values.compactMap { peak(ofOneSource: $0, in: interval) }
+        guard let highest = peaks.max(), let lowest = peaks.min() else { return nil }
+        return highest - lowest > config.sourceSpread ? lowest : highest
+    }
+
+    /// Whether a source records often enough inside a training to give a peak.
+    public func isFine(_ times: [Date]) -> Bool {
+        guard times.count >= 2 else { return false }
+        let gaps = zip(times, times.dropFirst()).map { $1.timeIntervalSince($0) }
+        return (median(gaps) ?? .infinity) <= config.fineSpacing
+    }
+
+    private func peak(ofOneSource samples: [HeartRateSample], in interval: DateInterval) -> Double? {
+        var byTime: [Date: Double] = [:]
+        for sample in samples { byTime[sample.timestamp] = max(byTime[sample.timestamp] ?? 0, sample.bpm) }
+        let times = byTime.keys.sorted()
+        let values = times.map { byTime[$0]! }
+        guard isFine(times) else { return nil }
+        var best: Double?
+        for start in times.indices {
+            guard let held = heldValue(from: start, times: times, values: values, end: interval.end), held > (best ?? 0) else { continue }
+            // A jump into the window is an artefact (a spike pair, a moving strap), not the heart.
+            let jumped = times[..<start].indices.reversed()
+                .prefix { times[start].timeIntervalSince(times[$0]) <= config.riseSeconds }
+                .contains { held - values[$0] > config.maxRise }
+            if !jumped { best = held }
+        }
+        return best
+    }
+
+    /// The lowest value of the run that starts at `start` and holds for `holdSeconds` without a gap, using at
+    /// least two samples; nil when the run breaks before.
+    private func heldValue(from start: Int, times: [Date], values: [Double], end: Date) -> Double? {
+        var lowest = Double.infinity
+        var held: TimeInterval = 0
+        for index in start..<times.count {
+            lowest = min(lowest, values[index])
+            let next = index + 1 < times.count ? times[index + 1] : end
+            // A sample holds until the next one, but no longer than a fine source's spacing: two readings a minute
+            // apart say nothing about the heart rate between them.
+            let holdEnd = min(next, times[index].addingTimeInterval(config.fineSpacing), end)
+            held += max(0, holdEnd.timeIntervalSince(times[index]))
+            if held >= config.holdSeconds, index > start { return lowest }
+            // A gap longer than a sample is held breaks the run.
+            if holdEnd < next { return nil }
+        }
+        return nil
+    }
+}
+
+/// One deduplicated training's held peak heart rate (`WorkoutPeakFinder`).
 public struct WorkoutPeak: Codable, Hashable, Sendable {
     public var day: LocalDate
     public var bpm: Double
@@ -243,17 +330,17 @@ public struct PhaseBoundsResolver: Sendable {
 
     public func bounds(nights: [ResolvedNight], asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> HeartRateBounds {
         let segment = schedule.segment(on: day)
-        return HeartRateBounds(max: maxHeartRate(in: segment, workoutPeaks: workoutPeaks).value,
+        return HeartRateBounds(max: maxHeartRate(in: segment, asOf: day, workoutPeaks: workoutPeaks).value,
                                resting: resting(in: segment, nights: nights, asOf: day).value)
     }
 
     public func profile(nights: [ResolvedNight], asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> HeartRateProfile {
         let segment = schedule.segment(on: day)
-        let estimate = workoutEstimate(in: segment, workoutPeaks: workoutPeaks)
+        let estimate = workoutEstimate(in: segment, asOf: day, workoutPeaks: workoutPeaks)
         let resting = resting(in: segment, nights: nights, asOf: day)
         return HeartRateProfile(
             segment: segment,
-            maxHeartRate: maxHeartRate(in: segment, workoutPeaks: workoutPeaks),
+            maxHeartRate: maxHeartRate(in: segment, asOf: day, workoutPeaks: workoutPeaks),
             formulaMaxHeartRate: profile.estimatedMaxHeartRate,
             workoutMaxHeartRate: estimate.value, workoutCount: estimate.count,
             interimMaxHeartRate: interim(for: segment.phase, workoutPeaks: workoutPeaks),
@@ -262,7 +349,8 @@ public struct PhaseBoundsResolver: Sendable {
         )
     }
 
-    public func maxHeartRate(in segment: PhaseSegment, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
+    /// The max heart rate of `day`, which lies in `segment`.
+    public func maxHeartRate(in segment: PhaseSegment, asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
         guard let phase = segment.phase else {
             switch profile.maxHeartRateSource {
             case .formula:
@@ -271,7 +359,7 @@ public struct PhaseBoundsResolver: Sendable {
                 return profile.maxHeartRateOverride.map { MaxHeartRateEstimate(value: $0, origin: .manual) }
                     ?? MaxHeartRateEstimate(value: profile.estimatedMaxHeartRate, origin: .formula)
             case .workouts:
-                let estimate = workoutEstimate(in: segment, workoutPeaks: workoutPeaks)
+                let estimate = workoutEstimate(in: segment, asOf: day, workoutPeaks: workoutPeaks)
                 return estimate.value.map { MaxHeartRateEstimate(value: $0, origin: .workouts(count: estimate.count)) }
                     ?? MaxHeartRateEstimate(value: profile.estimatedMaxHeartRate, origin: .formula)
             }
@@ -283,28 +371,47 @@ public struct PhaseBoundsResolver: Sendable {
             if let value = phase.maxHeartRate { return MaxHeartRateEstimate(value: value, origin: .manual) }
             return interim(for: phase, workoutPeaks: workoutPeaks)
         case .workouts:
-            let estimate = workoutEstimate(in: segment, workoutPeaks: workoutPeaks)
+            let estimate = workoutEstimate(in: segment, asOf: day, workoutPeaks: workoutPeaks)
             if let value = estimate.value { return MaxHeartRateEstimate(value: value, origin: .workouts(count: estimate.count)) }
             return interim(for: phase, workoutPeaks: workoutPeaks)
         }
     }
 
-    /// The last phase of the same kind, else the formula.
+    /// The last phase of the same kind as it stood on its last day, else the formula.
     private func interim(for phase: MedicationPhase?, workoutPeaks: [WorkoutPeak]) -> MaxHeartRateEstimate {
         guard let phase, let previous = schedule.previousPhase(like: phase),
-              let segment = schedule.segments.first(where: { $0.phase?.id == previous.id }) else {
+              let segment = schedule.segments.first(where: { $0.phase?.id == previous.id }),
+              let last = segment.end ?? previous.end else {
             return MaxHeartRateEstimate(value: profile.estimatedMaxHeartRate, origin: .formula)
         }
-        let value = maxHeartRate(in: segment, workoutPeaks: workoutPeaks).value
+        let value = maxHeartRate(in: segment, asOf: last, workoutPeaks: workoutPeaks).value
         return MaxHeartRateEstimate(value: value, origin: .previousPhase(previous))
     }
 
-    public func workoutEstimate(in segment: PhaseSegment, workoutPeaks: [WorkoutPeak]) -> (value: Double?, count: Int) {
-        let peaks = workoutPeaks.filter { segment.contains($0.day) }.map(\.bpm).sorted()
+    /// The k-th highest peak of the window up to `day` within `segment` (`MaxHeartRateConfig`). A window with too
+    /// few peaks takes the last valid estimate before it, else the segment's first one after it, so the early days
+    /// of a history or phase don't fall back to the formula once enough trainings followed. `count` is the number
+    /// of peaks the value came from (or the window has, without one).
+    public func workoutEstimate(in segment: PhaseSegment, asOf day: LocalDate, workoutPeaks: [WorkoutPeak]) -> (value: Double?, count: Int) {
         let config = medication.config
-        guard peaks.count >= config.minimumWorkoutsForMaxHeartRate else { return (nil, peaks.count) }
-        let rank = Int((config.workoutPeakPercentile * Double(peaks.count)).rounded(.up))
-        return (peaks[min(peaks.count, max(1, rank)) - 1].rounded(), peaks.count)
+        let peaks = workoutPeaks.filter { segment.contains($0.day) }.sorted { $0.day < $1.day }
+        let days = peaks.map(\.day)
+        /// Peaks in (date − window, date].
+        func window(_ date: LocalDate) -> ArraySlice<WorkoutPeak> {
+            let upper = days.partitioningIndex { $0 > date }
+            let lower = days.partitioningIndex { $0 > date.adding(days: -config.maxHeartRate.windowDays) }
+            return peaks[lower..<max(lower, upper)]
+        }
+        func estimate(_ date: LocalDate) -> (value: Double, count: Int)? {
+            let values = window(date).map(\.bpm).sorted(by: >)
+            guard values.count >= config.minimumWorkoutsForMaxHeartRate else { return nil }
+            return (values[min(values.count, config.maxHeartRate.rank(of: values.count)) - 1].rounded(), values.count)
+        }
+        if let current = estimate(day) { return current }
+        let earlier = days.indices.reversed().lazy.filter { days[$0] <= day }.compactMap { estimate(days[$0]) }.first
+        let later = days.indices.lazy.filter { days[$0] > day }.compactMap { estimate(days[$0]) }.first
+        guard let fallback = earlier ?? later else { return (nil, window(day).count) }
+        return fallback
     }
 
     private func resting(in segment: PhaseSegment, nights: [ResolvedNight], asOf day: LocalDate) -> (value: Double, origin: RestingHeartRateOrigin) {
@@ -372,6 +479,18 @@ public struct RestingHeartRateJumpDetector: Sendable {
             since = since.adding(days: -1)
         }
         return RestingHeartRateJump(since: since, nights: since.days(until: day) + 1, baseline: baseline, recent: median(recent)!)
+    }
+}
+
+extension Array {
+    /// The first index whose element satisfies `belongs`, for an array where all elements that satisfy it come last.
+    func partitioningIndex(where belongs: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if belongs(self[mid]) { high = mid } else { low = mid + 1 }
+        }
+        return low
     }
 }
 

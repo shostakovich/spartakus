@@ -30,6 +30,9 @@ public struct Training: Identifiable, Hashable, Codable, Sendable {
     public var end: Date
     public var sport: Sourced<ActivityType>
     public var category: ActivityCategory
+    /// The category of the primary recording, as dedup saw it; the journal's auto tags use it. nil in trainings
+    /// cached before it existed.
+    public var primaryCategory: ActivityCategory?
     public var activeDuration: Sourced<TimeInterval>?
     public var distanceMeters: Sourced<Double>?
     public var energyKcal: Sourced<Double>?
@@ -38,6 +41,8 @@ public struct Training: Identifiable, Hashable, Codable, Sendable {
     public var strain: Double
     public var averageHeartRate: Double?
     public var maxHeartRate: Double?
+    /// The held peak (`WorkoutStrain.peak`), what the max heart rate estimate reads; nil without a fine source.
+    public var peakHeartRate: Double?
     public var isOutdoor: Bool
     public var location: Coordinate?
     /// Members in priority order.
@@ -71,12 +76,12 @@ public struct TrainingBuilder: Sendable {
         let category = sport.info?.category ?? sportMember.category
         return Training(
             id: cluster.id, day: cluster.localDay(fallback: timeZone), start: cluster.start, end: cluster.end,
-            sport: Sourced(sport, from: sportMember.source), category: category,
+            sport: Sourced(sport, from: sportMember.source), category: category, primaryCategory: cluster.primary.category,
             activeDuration: members.first { ($0.activeDuration ?? 0) > 0 }.map { Sourced($0.activeDuration!, from: $0.source) },
             distanceMeters: distance(members, sport: sport),
             energyKcal: candidates(members, having: \.energyKcal).first.map { Sourced($0.energyKcal!, from: $0.source) },
             effort: strain.trimp, strain: strain.strain,
-            averageHeartRate: strain.averageHeartRate, maxHeartRate: strain.maxHeartRate,
+            averageHeartRate: strain.averageHeartRate, maxHeartRate: strain.maxHeartRate, peakHeartRate: strain.peak,
             isOutdoor: isOutdoor(members, sport: sport),
             location: members.lazy.compactMap(Self.coordinate).first,
             sources: cluster.memberRefs

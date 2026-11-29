@@ -127,8 +127,32 @@ private struct DemoPlan {
             nights: (allDays.map(night(endingOn:)) + [nap]).filter { $0.sleepEnd <= now },
             activities: recentDays.map(activity(on:)),
             vitals: (allDays.flatMap(dailyVitals(on:)) + workouts.compactMap { heartRateRecovery(after: $0.1, on: $0.0) }).filter { $0.date <= now },
-            mindful: recentDays.compactMap(mindful(on:)).filter { $0.end <= now }
+            mindful: recentDays.compactMap(mindful(on:)).filter { $0.end <= now },
+            tracks: workouts.compactMap { track(of: $0.1, on: $0.0) }.filter { ($0.points.last?.time ?? now) <= now }
         )
+    }
+
+    /// An invented loop for trainings that cover a distance: an oval whose length is the distance, a point every five
+    /// seconds, gently rolling. The place is invented too; nothing in the demo comes from a real person.
+    private static let loopCentre = Coordinate(latitude: 47.402, longitude: 10.278)
+
+    private func track(of workout: PlannedWorkout, on day: LocalDate) -> WorkoutTrack? {
+        guard let speed = workout.kilometresPerHour else { return nil }
+        let start = start(of: workout, on: day)
+        let length = speed * workout.minutes / 60 * 1000
+        let radius = length / (2 * .pi)
+        let steps = Int(workout.minutes * 12)
+        let metresPerDegree = 111_320.0
+        let points = (0...steps).map { step in
+            let angle = 2 * Double.pi * Double(step) / Double(steps)
+            return WorkoutTrack.Point(
+                time: start.addingTimeInterval(Double(step) * 5),
+                latitude: Self.loopCentre.latitude + radius * 0.6 * sin(angle) / metresPerDegree,
+                longitude: Self.loopCentre.longitude + radius * (cos(angle) - 1) / (metresPerDegree * cos(Self.loopCentre.latitude * .pi / 180)),
+                altitude: 820 + 18 * sin(2 * angle)
+            )
+        }
+        return WorkoutTrack(workout: SourceRef(source: .appleWatch, recordID: "demo-workout-\(day)"), points: points)
     }
 
     // MARK: Habits and training
@@ -181,10 +205,12 @@ private struct DemoPlan {
 
     private func records(of workout: PlannedWorkout, on day: LocalDate) -> [Workout] {
         let start = start(of: workout, on: day), end = end(of: workout, on: day)
+        let route = track(of: workout, on: day)
         let watch = Workout(
             ref: SourceRef(source: .appleWatch, recordID: "demo-workout-\(day)"), activityName: workout.name, start: start, end: end,
             timeZoneIdentifier: timeZone.identifier, energyKcal: (workout.minutes * (3 + 10 * workout.effort)).rounded(),
-            distanceMeters: workout.kilometresPerHour.map { ($0 * workout.minutes / 60 * 1000).rounded() }
+            distanceMeters: workout.kilometresPerHour.map { ($0 * workout.minutes / 60 * 1000).rounded() },
+            hasRoute: route != nil ? true : nil, startLatitude: route?.start?.latitude, startLongitude: route?.start?.longitude
         )
         guard workout.secondSource else { return [watch] }
         return [watch, Workout(ref: SourceRef(source: .ouraAPI, recordID: "demo-workout-\(day)"), activityName: workout.name,
@@ -281,11 +307,17 @@ private struct DemoPlan {
         }
     }
 
+    /// The watch records a training every five seconds, as an Apple Watch does: the effort moves from one minute's
+    /// to the next within the minute.
     private func heartRates(of workout: PlannedWorkout, on day: LocalDate) -> [HeartRateSample] {
         let start = start(of: workout, on: day)
-        return (0..<Int(workout.minutes)).map { minute in
-            let effort = effort(of: workout, minute: minute) + spread(day, .workoutSample, 0.03, minute)
-            return sample(.appleWatch, "demo-workout-hr-\(day)-\(minute)", start.addingTimeInterval(Double(minute) * 60), bpm(day, effort: effort), .workout)
+        let perMinute = 12
+        return (0..<Int(workout.minutes) * perMinute).map { index in
+            let minute = index / perMinute, fraction = Double(index % perMinute) / Double(perMinute)
+            let next = min(minute + 1, Int(workout.minutes) - 1)
+            let planned = effort(of: workout, minute: minute) * (1 - fraction) + effort(of: workout, minute: next) * fraction
+            let effort = planned + spread(day, .workoutSample, 0.02, index)
+            return sample(.appleWatch, "demo-workout-hr-\(day)-\(index)", start.addingTimeInterval(Double(index) * 5), bpm(day, effort: effort), .workout)
         }
     }
 
@@ -297,7 +329,7 @@ private struct DemoPlan {
     }
 
     private func sample(_ source: DataSource, _ id: String, _ time: Date, _ bpm: Double, _ context: HeartRateContext) -> HeartRateSample {
-        HeartRateSample(ref: SourceRef(source: source, recordID: id), timestamp: time, bpm: bpm.rounded(), context: context)
+        HeartRateSample(seriesSource: source, bundleID: nil, timestamp: time, bpm: bpm.rounded(), context: context)
     }
 
     // MARK: Activity, vitals, mindfulness
