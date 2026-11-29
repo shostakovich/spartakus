@@ -59,11 +59,14 @@ public struct OuraImporter: HistoryBackfilling {
     public func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult? {
         guard let anchor, anchor.lastSync != nil else { return nil }
         let today = LocalDate(now(), in: timeZone)
+        // Heart rate every five minutes is a lot of requests per year; four weeks per step keep a step short.
+        let chunkDays = backfill.kind == .heartRate ? 28 : 365
         guard let range = backfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
-                                             regularHistoryDays: initialHistoryDays, chunkDays: 365) else { return nil }
+                                             regularHistoryDays: initialHistoryDays, chunkDays: chunkDays) else { return nil }
         let batch = switch backfill.kind {
         case .nights: try await nights(in: range)
         case .trainings: try await trainings(in: range, withHeartRate: !backfill.rereadsRegularWindow(anchor.tokens))
+        case .heartRate: try await allDayHeartRate(in: range)
         }
         var next = anchor
         backfill.markCovered(&next.tokens, from: range.lowerBound)
@@ -78,6 +81,13 @@ public struct OuraImporter: HistoryBackfilling {
         let nights = OuraMapper.nights(sleeps: try await sleeps, readiness: try await readiness, spo2: await spo2)
             .filter { interval.contains($0.sleepEnd) }
         return ImportBatch(nights: nights, replacing: [ReplaceScope(sources: [.ouraAPI], kind: .night, interval: interval)])
+    }
+
+    /// Everything Oura measured in the range, replacing what is stored there from Oura.
+    private func allDayHeartRate(in range: ClosedRange<LocalDate>) async throws -> ImportBatch {
+        let interval = HistoryBackfill.interval(range, in: timeZone)
+        return ImportBatch(heartRates: OuraMapper.heartRates(try await fetchHeartRate(interval)),
+                           replacing: [ReplaceScope(sources: [.ouraAPI], kind: .heartRate, interval: interval)])
     }
 
     /// Fetched with a day of margin on both sides (Oura files workouts by its own day), kept by start.
@@ -101,7 +111,7 @@ public struct OuraImporter: HistoryBackfilling {
             }
             spanStart = span.end
         }
-        return WorkoutHeartRate.condense(OuraMapper.heartRates(samples), inside: workouts)
+        return WorkoutHeartRate.inside(OuraMapper.heartRates(samples), workouts: workouts)
     }
 
     /// SpO₂ is optional: without the scope (older connections) or on any error the nights simply lack it.

@@ -163,7 +163,7 @@ struct JournalTests {
         journal.set(custom)
         journal.set(JournalEntry(day: d(-1), tags: [custom.id], confirmed: true, modifiedAt: t0.addingTimeInterval(20)))
         let engine = MetricsEngine(settings: MetricsSettings(), timeZone: Fixtures.berlin)
-        let input = JournalHistoryInput(nights: nights, loads: (-60 ... 0).map { DailyLoad(day: d($0), trimp: 40) }, clusters: [],
+        let input = JournalHistoryInput(nights: nights, loads: (-60 ... 0).map { DailyLoad(day: d($0), trimp: 40) }, workouts: [],
                                         mindful: [], nadirs: [:], journal: journal)
 
         let insights = engine.journalInsights(input)
@@ -189,7 +189,7 @@ struct JournalTests {
         journal.set(JournalEntry(day: d(-1), rejectedAutoTags: [.restDay], modifiedAt: t0))
         let nights = (-3 ... 0).map { Fixtures.night(.ouraAPI, d($0).description) }
         let insights = MetricsEngine(settings: MetricsSettings(), timeZone: Fixtures.berlin).journalInsights(
-            JournalHistoryInput(nights: nights, loads: (-3 ... 0).map { DailyLoad(day: d($0), trimp: 10) }, clusters: [], mindful: [],
+            JournalHistoryInput(nights: nights, loads: (-3 ... 0).map { DailyLoad(day: d($0), trimp: 10) }, workouts: [], mindful: [],
                                 nadirs: [:], journal: journal))
 
         #expect(insights.samples[.auto(.restDay)]?.eligible.contains(d(-1)) == true)
@@ -205,7 +205,7 @@ struct JournalTests {
         let session = MindfulSession(ref: SourceRef(source: .otherHealthKit, recordID: "m1"), start: d(-5).startDate(in: Fixtures.berlin),
                                      end: d(-5).startDate(in: Fixtures.berlin).addingTimeInterval(720), day: d(-5))
         let insights = MetricsEngine(settings: MetricsSettings(), timeZone: Fixtures.berlin).journalInsights(
-            JournalHistoryInput(nights: nights, loads: [], clusters: [], mindful: [session], nadirs: [:], journal: Journal()))
+            JournalHistoryInput(nights: nights, loads: [], workouts: [], mindful: [session], nadirs: [:], journal: Journal()))
 
         #expect(insights.samples[.auto(.meditation)]?.tagged == [d(-5)])
         #expect(insights.samples[.auto(.meditation)]?.eligible.min() == d(-5))

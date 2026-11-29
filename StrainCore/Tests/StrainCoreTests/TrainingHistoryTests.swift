@@ -78,7 +78,7 @@ struct TrainingHistoryTests {
 
         let older = try #require(try await importer.backfillChunk(.trainings, since: regular.anchor))
         #expect(older.batch.workouts.map(\.ref.recordID) == ["old"])
-        #expect(older.batch.heartRates.map(\.bpm) == [152])
+        #expect(older.batch.heartRates.map(\.bpm) == [150, 154])
         #expect(older.batch.heartRates.allSatisfy { $0.context == .workout })
         #expect(older.batch.replacing.map(\.kind) == [.workout])
         #expect(older.batch.nights.isEmpty)
@@ -107,24 +107,31 @@ struct TrainingHistoryTests {
             if kinds.count == 3 { coordinator = SyncCoordinator(importers: [ouraImporter(client)], store: store, timeZone: Fixtures.utc) }
         }
 
-        #expect(kinds == [.nights, .nights, .nights, .trainings, .trainings, .trainings, .trainings])
-        let heartRates = store.applied.current.flatMap(\.1.heartRates)
-        #expect(heartRates.map(\.timestamp) == [Fixtures.date("2025-03-10T07:10:00Z")])
+        #expect(Array(kinds.prefix(7)) == [.nights, .nights, .nights, .trainings, .trainings, .trainings, .trainings])
+        // Then all-day heart rate, four weeks per step, back as far as the nights: (1000 − 120) days.
+        #expect(kinds.dropFirst(7).allSatisfy { $0 == .heartRate })
+        #expect(kinds.count == 7 + 32)
+        let trainingHeartRates = store.applied.current.map(\.1).filter { $0.replacing.contains { $0.kind == .workout } }.flatMap(\.heartRates)
+        #expect(trainingHeartRates.map(\.timestamp) == [Fixtures.date("2025-03-10T07:10:00Z")])
+        // The heart rate pass keeps everything in its chunks: it replaces them, so nothing may be dropped.
+        let allDay = store.applied.current.map(\.1).filter { $0.replacing.contains { $0.kind == .heartRate } }.flatMap(\.heartRates)
+        #expect(Set(allDay.map(\.timestamp)) == [Fixtures.date("2025-03-10T07:10:00Z"), Fixtures.date("2026-06-01T07:10:00Z")])
         let workoutChunks = store.applied.current.map(\.1).filter { $0.replacing.contains { $0.kind == .workout } }
         #expect(workoutChunks.flatMap(\.workouts).map(\.ref.recordID).sorted() == ["old", "stored"])
     }
 
-    @Test func workoutHeartRateIsCondensedToMinutesInsideTheTrainings() {
+    @Test func workoutHeartRateKeepsEverySampleInsideTheTrainings() {
         let workout = Fixtures.workout(.appleWatch, "w", "running", "2019-05-01T10:00:00Z", "2019-05-01T10:30:00Z")
         let samples = [Fixtures.hr(.appleWatch, "a", "2019-05-01T10:05:00Z", 140), Fixtures.hr(.appleWatch, "b", "2019-05-01T10:05:30Z", 146),
                        Fixtures.hr(.appleWatch, "c", "2019-05-01T10:06:10Z", 150), Fixtures.hr(.appleWatch, "d", "2019-05-01T11:00:00Z", 90)]
 
-        let condensed = WorkoutHeartRate.condense(samples, inside: [workout])
+        let inside = WorkoutHeartRate.inside(samples, workouts: [workout])
 
-        #expect(condensed.map(\.bpm) == [143, 150])
-        #expect(condensed.map(\.timestamp) == [Fixtures.date("2019-05-01T10:05:00Z"), Fixtures.date("2019-05-01T10:06:00Z")])
-        #expect(condensed.allSatisfy { $0.context == .workout && $0.source == .appleWatch })
-        #expect(Set(condensed.map(\.ref)).count == 2)
+        #expect(inside.map(\.bpm) == [140, 146, 150])
+        #expect(inside.map(\.timestamp) == samples.prefix(3).map(\.timestamp))
+        #expect(inside.allSatisfy { $0.context == .workout && $0.source == .appleWatch })
+        // Their series identity: loading the chunk again replaces them.
+        #expect(WorkoutHeartRate.inside(samples, workouts: [workout]).map(\.ref) == inside.map(\.ref))
     }
 
     @Test func oldDaysGetOnlyTheirTrainings() {
@@ -146,7 +153,7 @@ struct TrainingHistoryTests {
         let raw = (0..<30).map { Fixtures.hr(.appleWatch, "h\($0)", "2019-05-01T10:\(String(format: "%02d", $0)):00Z", 160, .workout) }
 
         let result = engine.compute(day: LocalDate(year: 2019, month: 5, day: 1), workouts: [workout],
-                                    heartRates: WorkoutHeartRate.condense(raw, inside: [workout]), overrides: [],
+                                    heartRates: WorkoutHeartRate.inside(raw, workouts: [workout]), overrides: [],
                                     bounds: engine.bounds(nights: [], asOf: LocalDate(year: 2019, month: 5, day: 1)))
 
         #expect((result.workouts.first?.training.effort ?? 0) > 0)
@@ -161,7 +168,7 @@ struct TrainingHistoryTests {
         #expect(!DerivedDays.hasDayValues(day, allDayHeartRateFrom: nil))
         #expect(DerivedDays.hasDayValues(boundary, allDayHeartRateFrom: boundary))
 
-        let dashboard = engine.dashboard(day: day, workouts: [workout], heartRates: WorkoutHeartRate.condense(raw, inside: [workout]),
+        let dashboard = engine.dashboard(day: day, workouts: [workout], heartRates: WorkoutHeartRate.inside(raw, workouts: [workout]),
                                          overrides: [], nights: [], loads: [], hasDayValues: false)
 
         #expect(dashboard.strain == nil)
@@ -181,7 +188,7 @@ struct TrainingHistoryPackageTests {
         workout.hasRoute = true
         workout.distanceMeters = 6_000
         let raw = (0..<30).map { Fixtures.hr(.appleWatch, "h\($0)", "2019-05-01T10:\(String(format: "%02d", $0)):20Z", 150, .workout) }
-        let heartRates = WorkoutHeartRate.condense(raw, inside: [workout])
+        let heartRates = WorkoutHeartRate.inside(raw, workouts: [workout])
         let source = MockPackageSource()
         source.range = day...day.adding(days: 1)
         source.records[day] = DayRecords(workouts: [workout], heartRates: heartRates)
@@ -195,5 +202,48 @@ struct TrainingHistoryPackageTests {
         #expect(Set(received.heartRates.map(\.timestamp)) == Set(heartRates.map(\.timestamp)))
         #expect(received.heartRates.allSatisfy { $0.context == .workout && $0.bpm == 150 })
         #expect(received.affectedDays(in: Fixtures.utc).contains(day))
+    }
+}
+
+@Suite("Heart rate history")
+struct HeartRateHistoryTests {
+    let today = LocalDate(year: 2026, month: 11, day: 25)
+
+    @Test func theRecentWindowComesFirstAndTheRestContinuesFromIt() {
+        var tokens: [String: Data] = [:]
+        var recent: [ClosedRange<LocalDate>] = []
+        while let chunk = HistoryBackfill.recentHeartRate.nextChunk(tokens: tokens, today: today, historyDays: 3650, regularHistoryDays: 14, chunkDays: 14) {
+            recent.append(chunk)
+            HistoryBackfill.recentHeartRate.markCovered(&tokens, from: chunk.lowerBound)
+        }
+        #expect(recent.first?.upperBound == today.adding(days: -15))
+        #expect(recent.last?.lowerBound == today.adding(days: -120))
+
+        let next = HistoryBackfill.heartRate.nextChunk(tokens: tokens, today: today, historyDays: 3650, regularHistoryDays: 14, chunkDays: 14)
+        #expect(next?.upperBound == today.adding(days: -121))
+        // A source whose regular window already covers 120 days (Oura) has nothing recent to fetch.
+        #expect(HistoryBackfill.recentHeartRate.nextChunk(tokens: [:], today: today, historyDays: 3650, regularHistoryDays: 120, chunkDays: 28) == nil)
+    }
+}
+
+@Suite("Heart rate history keeps what it replaces")
+struct HeartRateHistoryReplaceTests {
+    @Test func aFullResyncOfTheHistoryKeepsTheHeartRateItReplaces() async {
+        let now = Fixtures.date("2026-11-25T12:00:00Z")
+        let client = MockOuraFetching()
+        client.heartRates = [OuraHeartRate(bpm: 58, source: "awake", timestamp: "2025-03-10T07:10:00+00:00")]
+        let store = MockStore()
+        store.anchors.withValue { $0["oura"] = SyncAnchor(lastSync: Fixtures.date("2026-11-24T06:00:00Z")) }
+        // A full resync starts the history over while years of all-day heart rate are stored.
+        store.firstAllDayHeartRates = [.ouraAPI: Fixtures.date("2017-01-01T00:00:00Z")]
+        let importer = OuraImporter(client: client, timeZone: Fixtures.utc, initialHistoryDays: 120, nightHistoryDays: 1000, now: { now })
+        let coordinator = SyncCoordinator(importers: [importer], store: store, timeZone: Fixtures.utc)
+
+        while await coordinator.backfillStep().progressed {}
+
+        let chunk = store.applied.current.map(\.1).first { batch in
+            batch.replacing.contains { $0.kind == .heartRate && $0.interval.contains(Fixtures.date("2025-03-10T07:10:00Z")) }
+        }
+        #expect(chunk?.heartRates.map(\.timestamp) == [Fixtures.date("2025-03-10T07:10:00Z")])
     }
 }

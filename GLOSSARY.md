@@ -25,6 +25,17 @@ aim for. Terms are named as in the code; the German name is what the UI shows.
   can't, so totals and **Goals** use effort.
 - _Avoid:_ strain (for a sum), load
 
+**Peak** · _de:_ Spitze
+- The highest heart rate one source held for ten seconds during a **Training**, only from a source that records at
+  least every ten seconds (`WorkoutPeakFinder`). The max heart rate from workouts is a high-ranking peak of the last
+  two years. Not the highest single value, which a training without a fine source shows instead ("höchster Wert").
+- _Avoid:_ Maximalpuls (for one training)
+
+**Track** · _de:_ Strecke
+- Where a recording went: every GPS location of its routes, in time order (`WorkoutTrack`). Kept apart from the
+  recording, which only carries its start rounded to about 1 km.
+- _Avoid:_ Route (Health's word for one piece of a track)
+
 ## Goals
 
 **Goal** · _de:_ Ziel

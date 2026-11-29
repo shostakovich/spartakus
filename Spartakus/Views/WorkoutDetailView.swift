@@ -1,4 +1,5 @@
 import Charts
+import MapKit
 import SwiftUI
 import StrainCore
 
@@ -9,6 +10,7 @@ struct WorkoutDetailView: View {
     let route: WorkoutRoute
 
     @State private var detail: WorkoutDetail?
+    @State private var track: WorkoutTrack?
     @State private var loaded = false
     @State private var showMerge = false
 
@@ -19,6 +21,7 @@ struct WorkoutDetailView: View {
                     lead(detail)
                     tiles(detail)
                     heartRate(detail)
+                    if let track { TrackPanel(track: track) }
                     sources(detail)
                 }
                 .padding()
@@ -46,6 +49,7 @@ struct WorkoutDetailView: View {
     private func load() async {
         detail = await model.detail(clusterID: route.clusterID, day: route.day)
         loaded = true
+        if let cluster = detail?.summary.cluster { track = await model.track(of: cluster) }
     }
 
     /// What the training did, before any number: Strain first, then where the heart spent the time.
@@ -79,7 +83,7 @@ struct WorkoutDetailView: View {
             MetricTile(title: "Dauer", value: Format.duration(training.duration),
                        detail: training.activeDuration.map { "aktiv laut \($0.source.label)" } ?? "Start bis Ende")
             MetricTile(title: "Ø Herzfrequenz", value: training.averageHeartRate.map { "\(Int($0.rounded())) bpm" } ?? "–",
-                       detail: training.maxHeartRate.map { "Spitze \(Int($0.rounded())) bpm" })
+                       detail: peakText(training))
             if let distance = training.distanceMeters {
                 MetricTile(title: "Distanz", value: (distance.value / 1000).formatted(.number.precision(.fractionLength(1))) + " km",
                            detail: distance.source.label)
@@ -88,6 +92,13 @@ struct WorkoutDetailView: View {
                 MetricTile(title: "Energie", value: "\(Int(energy.value.rounded())) kcal", detail: energy.source.label)
             }
         }
+    }
+
+    /// The peak held for ten seconds, which counts for the max heart rate; without a fine source only the highest
+    /// value, which doesn't.
+    private func peakText(_ training: Training) -> String? {
+        if let peak = training.peakHeartRate { return "Spitze \(Int(peak.rounded())) bpm" }
+        return training.maxHeartRate.map { "höchster Wert \(Int($0.rounded())) bpm" }
     }
 
     /// Heart rate over the zones it ran through, and the time in each zone under it: one card, one palette.
@@ -248,6 +259,8 @@ struct WorkoutHeartRateChart: View {
     let end: Date
 
     var body: some View {
+        // Every sample of an hour is too many marks; the thinning keeps each peak and dip.
+        let drawn = ChartThinning.minMax(points)
         let values = points.map(\.bpm)
         let low = (min(zones.range(of: 1).lowerBound, values.min() ?? .infinity) / 5).rounded(.down) * 5
         let high = (max(zones.maxHeartRate, values.max() ?? 0) / 5).rounded(.up) * 5
@@ -263,8 +276,8 @@ struct WorkoutHeartRateChart: View {
                         Text("Z\(zone)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 4)
                     }
             }
-            ForEach(points, id: \.start) { minute in
-                LineMark(x: .value("Zeit", minute.start), y: .value("bpm", minute.bpm))
+            ForEach(drawn.indices, id: \.self) { index in
+                LineMark(x: .value("Zeit", drawn[index].start), y: .value("bpm", drawn[index].bpm))
                     .foregroundStyle(Color.reading)
                     .lineStyle(StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.monotone)
@@ -282,6 +295,44 @@ struct WorkoutHeartRateChart: View {
         .accessibilityElement()
         .accessibilityLabel("Herzfrequenz im Verlauf des Trainings, vor den Zonen 1 bis 5")
         .accessibilityValue("Schnitt \(Int((values.reduce(0, +) / Double(max(1, values.count))).rounded())) bpm, höchstens \(Int((values.max() ?? 0).rounded())) bpm")
+    }
+}
+
+/// Where the training went: the track as a line on the map, from its first point to its last.
+private struct TrackPanel: View {
+    let track: WorkoutTrack
+
+    var body: some View {
+        let coordinates = track.points.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+        Panel(spacing: 10) {
+            PanelHeader(title: "Strecke", detail: climb.map { "\(Int($0.rounded())) m bergauf" })
+            Map(initialPosition: .automatic, interactionModes: [.zoom, .pan]) {
+                MapPolyline(coordinates: coordinates).stroke(Color.brand, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                if let start = coordinates.first {
+                    Annotation("Start", coordinate: start) { Circle().fill(Color.brand).frame(width: 10, height: 10) }
+                }
+            }
+            .mapStyle(.standard(elevation: .flat, pointsOfInterest: .excludingAll))
+            .frame(height: 240)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityLabel("Karte der Strecke")
+        }
+    }
+
+    /// Metres gained, from altitude changes of more than a metre (smaller ones are noise).
+    private var climb: Double? {
+        let altitudes = track.points.compactMap(\.altitude)
+        guard altitudes.count > 1 else { return nil }
+        var total = 0.0, reference = altitudes[0]
+        for altitude in altitudes.dropFirst() {
+            if altitude - reference > 1 {
+                total += altitude - reference
+                reference = altitude
+            } else if reference - altitude > 1 {
+                reference = altitude
+            }
+        }
+        return total
     }
 }
 

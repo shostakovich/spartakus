@@ -1,20 +1,24 @@
 # Spartakus
 
 A personal iOS / iPadOS / macOS app that turns Oura Ring and Apple Health data into a WHOOP-style view of
-**Strain**, **Recovery** and **training load**. SwiftUI, Swift 6, SwiftData, iOS 18+ / macOS 15+, no third-party
-dependencies. UI labels are German.
+**Strain**, **Recovery** and **training load**. SwiftUI, Swift 6, SQLite through GRDB (the only third-party
+dependency), iOS 18+ / macOS 15+. UI labels are German.
 
 ```
 Spartakus.xcodeproj      app project (one multiplatform target)
-Spartakus/               app: SwiftData store, HealthKit importer, Oura OAuth glue, SwiftUI views
+Spartakus/               app: HealthKit importer, CloudKit, Oura OAuth glue, SwiftUI views
 StrainCore/              Swift package, Foundation only: models, dedup, calculations, Oura client, sync
+SpartakusStore/          Swift package: the local SQLite database (GRDB)
 Config/                  entitlements (iOS and macOS)
 scripts/test-core.sh     runs the StrainCore tests
+scripts/test-store.sh    runs the SpartakusStore tests
 ```
 
 All logic that can be wrong in interesting ways (dedup, strain, recovery, load, sleep need and debt, journal
-auto tags and impact analysis, Oura OAuth/import, sleep session building, sync orchestration) lives in `StrainCore` and is tested with `swift test`. The app target
-only adapts HealthKit, Keychain, `ASWebAuthenticationSession` and SwiftData to the protocols defined there.
+auto tags and impact analysis, Oura OAuth/import, sleep session building, sync orchestration, recomputing
+cached days) lives in `StrainCore` and is tested with `swift test`; the database is `SpartakusStore`, tested
+against a database in memory. The app target only adapts HealthKit, CloudKit, Keychain and
+`ASWebAuthenticationSession` to the protocols defined there.
 
 ## Setup
 
@@ -33,6 +37,7 @@ Command line:
 xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 xcodebuild -project Spartakus.xcodeproj -scheme Spartakus -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
 ./scripts/test-core.sh        # = swift test in StrainCore
+./scripts/test-store.sh       # = swift test in SpartakusStore
 ```
 
 To install on a connected iPhone (cable or paired over Wi-Fi, Developer Mode on), run
@@ -72,7 +77,10 @@ Two more arguments work together with `--demo`:
 - `--igel <moment>` shows one moment of the Fitness-Igel on Heute, whatever the demo day says: `warmup`,
   `welcome`, `waiting`, `measure`, `bedtime`, `late`, `enough`, `leaves`, `proud`, `rest`, `half`, `night`, `ready`.
 
-Demo data lives in a store in memory and in settings that start empty on every launch. In this mode the app
+`--legacy-store-check` (debug builds) writes an old SwiftData store with one journal day, goal and override into
+a temporary folder, migrates it and prints `legacy-store-check: ok` or what went missing.
+
+Demo data lives in a database in memory and in settings that start empty on every launch. In this mode the app
 creates no HealthKit, Oura, CloudKit or iCloud key-value object and leaves the Keychain alone, so nothing invented
 can reach the real data or other devices. An unsigned build runs too.
 
@@ -115,9 +123,20 @@ card on Heute and for daylight goals; it is derived on every device, never store
 
 Each `Workout` carries its sport as an `ActivityType` key (named after `HKWorkoutActivityType`; Oura and Garmin
 names map onto the same keys, unknown keys are kept) plus optional facts: active duration, GPS track, indoor flag
-and the track's start rounded to two decimals. HealthKit re-reads the workouts of the last sync window because
-routes arrive after the workout. The coarse `category` stays as each source set it and still drives dedup. Terms:
-`GLOSSARY.md`.
+and the track's start rounded to two decimals. The track itself is a `WorkoutTrack` (every location of every route
+of the recording) kept apart from the recording. HealthKit re-reads the workouts of the last sync window because
+routes arrive after the workout, but reads a route only until its track is stored. The coarse `category` stays as
+each source set it and still drives dedup. Terms: `GLOSSARY.md`.
+
+**Storage** (`SpartakusStore`, `DECISIONS.md`, 9). One SQLite database (`spartakus.sqlite`, a GRDB pool, so the
+screen reads while a sync writes). Records keep their JSON next to the columns they are looked up by. Heart rate is
+one compressed series per UTC day, source and app (`HeartRateSeries`) at the source's own resolution; a sample's
+identity is its source, app and time to the millisecond, so a source that delivers it again replaces it. Tracks
+have a table of their own. Daily loads and trainings are cached and recomputed by `LoadRecomputer`. Versions before
+the database kept everything in SwiftData: on the first start in the foreground the journal, goals and overrides
+are copied over (`LegacyStore`), then the old files are moved aside into
+`SwiftData-<timestamp>`, never deleted; everything else is imported again. A damaged database (not one that only
+can't be opened right now) is moved aside into `broken-<timestamp>` and imported again.
 
 | Source | `DataSource` | How it syncs |
 |---|---|---|
@@ -132,28 +151,57 @@ routes arrive after the workout. The coarse `category` stays as each source set 
 HealthKit sources are classified by `HKSource.bundleIdentifier` and `productType`
 (`HealthKitSourceClassifier`); the bundle ID is stored on every record.
 
-**Sync stages.** A sync first imports the regular window, recomputes and refreshes the screen, then uploads
-the recently changed days (at most 30 packages). Only after that, `AppModel.runHistoryWork` backfills older
-nights, then older trainings chunk by chunk (`HistoryBackfill`, newest first; progress lives in each importer's
-anchor) and uploads the remaining packages in portions of 20, newest first. Days still to upload are kept in `UserDefaults`, so an
-interrupted run continues where it stopped. A new sync cancels the history work between two steps and restarts
-it afterwards.
+**Sync stages.** A sync first imports the regular window. `SyncCoordinator` compares what a source delivers with
+what is stored and only the days whose records really changed are recomputed and packed. Then the screen is
+refreshed and the recently changed days are uploaded (at most 30 packages, and a few tracks). Only after that,
+`AppModel.runHistoryWork` backfills all-day heart rate back to 120 days (training load and the baselines need it),
+then older nights, older trainings (a quarter per step, with their heart rate at full resolution and their tracks)
+and the rest of the all-day heart rate (two weeks per step), each newest first (`HistoryBackfill`; progress lives
+in each importer's anchor), and uploads the remaining packages in portions of
+20, newest first. Days still to upload are kept in `UserDefaults`, so an interrupted run continues where it
+stopped. A new sync cancels the history work between two steps and restarts it afterwards. The first sync reads
+two weeks of heart rate; the rest comes with the history.
+
+Health nights are read again only where their samples changed: anchored queries over sleep, HRV, resting heart
+rate, breathing rate and blood oxygen name the days; a deletion, the first sync or twelve hours since the last full
+read take the whole window. Health reports deleted heart rate only by UUID, which a series doesn't keep: a deletion
+re-reads and replaces the last seven days.
+
+Every run is recorded under *Einstellungen → Synchronisierung → Protokoll* (trigger, background or not, seconds per
+phase, records, deletions, recomputed days, packages and bytes; `SyncTrace`) and as signpost intervals for
+Instruments. *Messwerte* there reads how finely each source records heart rate inside the last 20 trainings and
+counts the database.
 
 **In the background** (`Services/Background.swift`, `App/AppDelegate.swift`):
 
 - HealthKit background delivery (workouts immediately; sleep, HRV, resting HR, HR recovery hourly) wakes the
-  source device and runs the regular stage.
-- `BGAppRefreshTask` `de.rocu.spartakus.refresh` runs the regular stage now and then (Oura included).
-- `BGProcessingTask` `de.rocu.spartakus.history` (network + power, usually at night) runs the history work.
+  source device and runs the regular stage. Health wakes are throttled to 15 minutes (workouts to one), a locked
+  iPhone is skipped (Health can't be read then), and a skipped wake makes the next foreground start sync.
+- `BGAppRefreshTask` `de.rocu.spartakus.refresh` runs the regular stage now and then.
+- Health wakes never ask Oura (it comes with starts, coming back, pulling, the button and background refresh, there
+  at most every two hours). In the background and after Health wakes, day packages go up at most every 30 minutes,
+  at once when the import brought a new or changed workout.
+- Nothing is refreshed for the screen in the background: Heute, the trainings and the journal analysis are marked
+  stale and refreshed when the app is active again, Trends when it shows. Settings from another device wait for
+  the foreground before every day is recomputed; days a changed peak moved wait for the foreground or power.
+- `BGProcessingTask` `de.rocu.spartakus.history` (network + power, usually at night) runs the history work; a
+  background wake never starts it. On a locked iPhone (Health can't be read then, which is how the night usually
+  finds it) it skips the import and the history, recomputes what background runs left and uploads what is still
+  pending.
+- Until the database had its first full import in the foreground (Health on a source, iCloud on a receiver),
+  background wakes leave it alone. Health wakes while the app starts in the foreground are left to the start's sync.
 - Receivers subscribe to the CloudKit zone (`CKRecordZoneSubscription`, silent push) and fetch new packages as
   soon as the source uploads them, as long as the app is running (also in the background).
 - Identifiers and background modes are in `Config/Spartakus-Info.plist`; entitlements: `aps-environment` (iOS,
   macOS) and HealthKit background delivery (iOS). The App ID needs Push Notifications.
 
-Sync is idempotent: records are upserted by `source:recordID`, HealthKit deletions remove records, and window
-syncs (Oura, HealthKit sleep / HRV / energy) delete whatever the source no longer delivers inside the window.
-Running the same sync twice gives the same store. Garmin plugs in by implementing `GarminConnectClient` and
-`FITDecoding` and adding a `GarminImporter` to the importer list in `AppModel.sync`.
+Coming back to the app syncs when the last sync is over ten minutes old.
+
+Sync is idempotent: records are upserted by `source:recordID` (heart rate by source, app and time), HealthKit
+deletions remove records, and window syncs (Oura, HealthKit sleep / HRV / energy) delete whatever the source no
+longer delivers inside the window; a full read that finds nothing (access revoked, say) deletes nothing. Running the same sync twice gives the same store. Garmin plugs in by
+implementing `GarminConnectClient` and `FITDecoding` and adding a `GarminImporter` to the importer list in
+`AppModel.importers`.
 
 ## iCloud: Health data on Mac and iPad
 
@@ -161,26 +209,33 @@ The Mac has no Health database, so the iPhone ships its data through the private
 Each device has a role (*Einstellungen → iCloud → Rolle dieses Geräts*, stored per device):
 
 - **Datenquelle** (default on iPhone): imports Apple Health and Oura as usual, then `PackageUploader`
-  builds one `DayPackage` per local day and uploads it to CloudKit. A package holds that day's workouts
-  (by start), nights (by wake-up), active energy and heart rate condensed to one value per source and minute
-  (the granularity dedup works on, so results are identical; a test checks this). Packages are JSON, zlib
-  compressed, with a content hash; only days whose hash changed are uploaded again.
-- **Empfänger** (default on Mac and iPad): imports nothing itself. `CloudImporter` fetches changed packages
-  with a CloudKit server change token (like an anchor) and each package replaces everything the receiver has
-  for that day, so it mirrors the source device. Dedup, strain, recovery and load then run locally as usual.
+  builds one `DayPackage` per local day and uploads it to CloudKit. A package (version 2, `DECISIONS.md`, 10)
+  holds that day's workouts (by start), nights (by wake-up), active energy, vitals, mindful sessions, daylight
+  and every heart-rate sample, delta-coded per source and app (`PackedSeries`). Packages are JSON, zlib
+  compressed, with a content hash; only days whose hash changed are uploaded again. A day without data gets no
+  package, and a day that lost its data loses it, also one before the earliest data left or of deleted Oura data.
+  Every recording's track goes up once as a record of its own and is removed when its recording goes.
+- **Empfänger** (default on Mac and iPad): imports nothing itself. `CloudImporter` fetches changed packages a page
+  at a time with a CloudKit server change token (like an anchor), stores each page with its token, and each
+  package replaces everything the receiver has for that day, so it mirrors the source device; a deleted package
+  empties its day in the time zone it came in (a day it never received has nothing to empty). Dedup, strain, recovery and load then run locally as usual. A
+  track is fetched the first time its training is opened and kept.
 
-CloudKit layout: container `iCloud.de.rocu.spartakus`, private database, zone `Spartakus`, record type
-`DayPackage` (record name = day, fields `day`, `version`, `contentHash`, asset `payload`). A receiver with an
-older app refuses packages of a newer `version` without moving its change token, so nothing is lost.
+CloudKit layout: container `iCloud.de.rocu.spartakus`, private database, zone `Spartakus2`, record types
+`DayPackage` (record name = day, fields `day`, `version`, `contentHash`, asset `payload`) and `Track` (record name
+= the recording's `source:recordID`, fields `workout`, `start`, asset `points`; receivers fetch changes without
+the asset). A receiver with an older app refuses packages of a newer `version` without moving its change token,
+so nothing is lost. The old zone `Spartakus` holds version 1 and one marker package of version 2, so an older app
+says "newer version" instead of going stale; delete it in the CloudKit console once every device is updated.
 
 Settings, manual overrides and the journal sync through iCloud key-value storage: the metrics settings with last
 writer wins, the override log as `LoggedOverride`s (stable id + creation time) merged by id, so every device
 replays the same sequence, and the journal (key `journal`) merged per day: the entry with the later `modifiedAt`
 wins, custom tags merge by id the same way (`Journal.merge`, commutative and idempotent). Every device can write
-the journal, including receivers; SwiftData keeps the local copy (`JournalEntryRecord`, `JournalTagRecord`).
+the journal, including receivers; the database keeps the local copy.
 Auto tags are never synced, each device derives them from its data; only their deselection is part of an entry.
 Goals (key `goals`) merge by id the same way (`GoalSet.merge`); a deleted goal stays as a marker (`isDeleted`) so
-it wins over older edits. SwiftData keeps them in `GoalRecord`.
+it wins over older edits; the database keeps them too.
 Why not CloudKit records: `DECISIONS.md`, 3.
 
 Mindful sessions and daylight travel in the day packages as optional fields (`mindful`, `daylight`), left out when
@@ -250,8 +305,8 @@ them have. The file holds health data and goes only where the user saves it; the
 
 **Heart rate** (`HeartRateDeduplicator`): samples go into 1-minute buckets. Per bucket only *one* source is used:
 first a source that recorded a workout covering that minute (dense workout HR beats sparse all-day HR), then
-source priority, then sample count. The minute value is that source's mean. Nothing is ever summed across
-sources.
+source priority, then sample count. Strain and zones use every sample of that source (`readings`); the night's
+lowest heart rate and its curve use the minute's mean (`deduplicate`). Nothing is ever summed across sources.
 
 **Nights** (`NightlyRecoveryResolver`): one `NightlyRecovery` per night (keyed by wake-up day). Oura API is
 primary; HealthKit is the fallback and fills fields the primary lacks (e.g. temperature, lowest HR). HealthKit
@@ -268,9 +323,9 @@ full day pipeline (three copies of a ride produce the same strain as one).
 
 All formulas are in `StrainCore/Sources/StrainCore/Calculations`, all parameters in `MetricsSettings`.
 
-**Heart-rate bounds.** Max HR = 208 − 0.7 × age unless overridden. Resting HR = override, else the median
-nightly lowest HR of the last 30 nights. With medication phases both come from the phase the day lies in
-(see below).
+**Heart-rate bounds.** Max HR = 208 − 0.7 × age, or manual, or from workouts (held peaks, see medication phases
+below; `DECISIONS.md`, 8). Resting HR = override, else the median nightly lowest HR of the last 30 nights. With
+medication phases both come from the phase the day lies in.
 
 **Strain (0–21).** Banister TRIMP per minute over the whole day:
 `TRIMP = Σ Δt[min] · HRr · a · e^(b · HRr)` with `HRr = (HR − rest) / (max − rest)`,
@@ -343,7 +398,7 @@ paying back debt in one night. When that cuts the need short, the card says so a
 
 **Tiefpunkt-Timing.** Lowest centred 10-minute rolling mean of the deduplicated heart-rate minutes inside the sleep
 window; "spät" when it lies in the second half of the night. Cached per night with the daily loads
-(`DailyLoadRecord.nightNadir`, so the history works for the 120 days with heart rate).
+(`daily_load.nadir`, so the history works wherever there is all-day heart rate).
 
 **Journal** (`Journal/`). Per day a set of manual tag ids and `confirmed` (saved). Default catalog: Alkohol,
 Spätes Essen, Bildschirm im Bett, Stress, Magnesium, Koffein spät, Spät gearbeitet, Sauna, Reise, Krank, Lesen im
@@ -367,9 +422,13 @@ max HR, so the formula max HR is too high and a change of medication shifts rest
 it. They cut the calendar into segments (`MedicationSchedule`; overlaps resolve to the later start, days between
 phases form their own segments without medication). Per segment:
 
-- Max HR: formula, manual, or from workouts = the 90th percentile (nearest rank) of the per-workout peak minute
-  values of the segment, once it has ≥ 8 workouts; until then the last phase of the same kind, else the formula.
-  Peaks are cached per day with the daily load; a changed estimate recomputes the whole segment.
+- Max HR: formula, manual, or from workouts (`DECISIONS.md`, 8). A training's peak is the highest heart rate one
+  source held for 10 s, only from sources that record at least every 10 s, without a jump of more than 25 bpm in
+  5 s, the lower one when two sources differ by more than 15 bpm (`WorkoutPeakFinder`). A day's estimate is the
+  k-th highest peak of the 730 days up to it in its segment, k = 2 + n / 50, from 8 peaks on; days before the
+  segment's first estimate use it, days after a long break keep the last one, and without any the last phase of
+  the same kind, else the formula. Constants in `MaxHeartRateConfig`. Every training stores its peak (old ones
+  too) and every day the max HR it used; a changed peak recomputes exactly the days whose estimate moved.
 - Resting HR: phase override, else the 30-night median of nights of the same segment.
 - Recovery: the baseline only holds nights of the same segment, so after a change the ring shows
   *Kalibrierung* until 14 nights are collected. Beta-blocker phases weigh resting HR a third.
@@ -421,17 +480,20 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
   swiped away, and HealthKit data can't be read while the iPhone is locked.
 - Between devices only day packages, metrics settings, overrides, the journal and goals are shared; a receiver
   imports nothing itself and shows what the source device uploaded.
-- All-day heart rate is imported for 120 days (enough for the 60-day baseline and CTL). Nights (sleep,
-  resting HR, HRV, temperature, breathing rate, SpO₂) are backfilled once for 10 years from Oura and HealthKit
-  (`HistoryBackfill.nights`, marked in the importer's anchor), vitals for 3 years.
-- Trainings are backfilled for 10 years too (`HistoryBackfill.trainings`): first the regular window again without
-  heart rate, so stored trainings get newer facts, then a year per chunk with the heart rate inside each training,
-  condensed to minutes and marked as workout heart rate (`WorkoutHeartRate`). Where all-day heart rate of a source
-  is already stored, its workout heart rate is dropped. All-day heart rate starts at the first sample not marked
-  as workout heart rate; days before it get their trainings with effort, but no day strain, training load, workout
-  peaks for the max HR estimate or journal auto tags (`DerivedDays`); Heute shows their trainings without a day
-  strain or target strain. Old days get day packages like any other.
-  The first sync after the update and the iCloud upload of those days take a while.
+- Nights (sleep, resting HR, HRV, temperature, breathing rate, SpO₂) are backfilled for 10 years from Oura and
+  HealthKit (`HistoryBackfill.nights`), vitals for 3 years. Trainings are backfilled for 10 years too
+  (`HistoryBackfill.trainings`): first the regular window again without heart rate, so stored trainings get newer
+  facts, then a quarter per chunk with every heart-rate sample inside each training and its track. All-day heart rate follows as far back as the nights (`HistoryBackfill.heartRate`). Days before the first
+  all-day heart rate get their trainings with effort and peaks, but no day strain, training load or journal auto
+  tags (`DerivedDays`). The first sync on a new database and the iCloud upload of ten years take a while, mostly
+  at night on power.
+- Heart rate Health deletes more than a week back stays until "Komplett neu synchronisieren".
+- Only sources that record at least every 10 s inside a training give a peak: old Garmin data through Health and
+  the Oura API record less often, so a history of only such trainings keeps the fallback max HR. Cadence lock over
+  minutes is not caught by the 10 s rule; the rank and the plausibility checks keep it out.
+- The HealthKit importer can't run in the simulator; its heart rate, series expansion, route and night changes are
+  built against the SDK but checked only on a device (*Messwerte*, *Protokoll*).
+- The SwiftData models (`Records.swift`) and `LegacyStore` stay until every device migrated its old store.
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication
   phases. Update all devices.
 - Health doesn't tell an app that read access was denied. With routes denied, every HealthKit training looks

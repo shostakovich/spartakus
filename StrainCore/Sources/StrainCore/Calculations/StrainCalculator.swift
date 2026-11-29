@@ -46,8 +46,12 @@ public struct WorkoutStrain: Hashable, Sendable, Codable {
     public var trimp: Double
     public var strain: Double
     public var averageHeartRate: Double?
+    /// The highest value the strain was computed from (a minute mean or a sample); shown, but not the peak.
     public var maxHeartRate: Double?
     public var secondsInZone: [Int: TimeInterval]
+    /// The held peak of the training (`WorkoutPeakFinder`), the input of the max heart rate estimate; nil without
+    /// a fine source.
+    public var peak: Double? = nil
 }
 
 public struct StrainCalculator: Sendable {

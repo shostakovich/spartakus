@@ -37,7 +37,8 @@ struct TrendsView: View {
         }
         .onPage()
         .navigationTitle(showsJournalLink ? "Trends" : "Ruhepuls & Phasen")
-        .task { if model.trends == nil { await model.refreshTrends() } }
+        // Runs again when a sync changes the data while Trends shows.
+        .task(id: model.trendsAreStale) { await model.ensureTrends() }
     }
 
     private var journalLink: some View {

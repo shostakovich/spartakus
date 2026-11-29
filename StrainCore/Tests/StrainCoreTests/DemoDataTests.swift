@@ -10,6 +10,8 @@ struct DemoPipeline {
     let loads: [DailyLoad]
     let peaks: [WorkoutPeak]
     let nadirs: [LocalDate: NightNadir]
+    /// The trainings the store would cache, one day at a time.
+    let trainings: [Training]
 
     init(now: Date = Fixtures.date("2026-11-28T12:30:00+01:00")) {
         let zone = Fixtures.berlin
@@ -23,6 +25,7 @@ struct DemoPipeline {
         var loads: [DailyLoad] = []
         var peaks: [WorkoutPeak] = []
         var nadirs: [LocalDate: NightNadir] = [:]
+        var trainings: [Training] = []
         for day in LocalDate.range(first, through: today) {
             let interval = day.interval(in: zone)
             let window = DateInterval(start: interval.start.addingTimeInterval(-86_400), end: interval.end.addingTimeInterval(86_400))
@@ -30,6 +33,7 @@ struct DemoPipeline {
                                         heartRates: batch.heartRates.filter { window.contains($0.timestamp) }, overrides: [],
                                         bounds: engine.bounds(nights: resolved, asOf: day, workoutPeaks: peaks))
             loads.append(DailyLoad(day: day, trimp: result.strain.trimp))
+            trainings += result.workouts.map(\.training)
             peaks += engine.workoutPeaks(result)
             if let night = resolved.first(where: { $0.night == day }) {
                 let sleep = DateInterval(start: night.recovery.sleepStart, end: night.recovery.sleepEnd)
@@ -42,6 +46,7 @@ struct DemoPipeline {
         self.loads = loads
         self.peaks = peaks
         self.nadirs = nadirs
+        self.trainings = trainings
     }
 
     var dashboard: Dashboard {
@@ -54,8 +59,12 @@ struct DemoPipeline {
     }
 
     var insights: JournalInsights {
+        insights(workouts: trainings.map(JournalWorkout.init))
+    }
+
+    func insights(workouts: [JournalWorkout]) -> JournalInsights {
         engine.journalInsights(JournalHistoryInput(
-            nights: data.batch.nights, loads: loads, clusters: engine.clusters(data.batch.workouts, overrides: []),
+            nights: data.batch.nights, loads: loads, workouts: workouts,
             mindful: data.batch.mindful, nadirs: nadirs, journal: data.journal
         ))
     }
@@ -64,6 +73,30 @@ struct DemoPipeline {
 @Suite("Demo data")
 struct DemoDataTests {
     private let pipeline = DemoPipeline()
+
+    /// The journal reads the cached trainings instead of clustering every recording of the history again.
+    @Test func journalFromCachedTrainingsMatchesJournalFromClusters() {
+        let clusters = pipeline.engine.clusters(pipeline.data.batch.workouts, overrides: [])
+            .map { JournalWorkout($0, timeZone: pipeline.engine.timeZone) }
+        let fromClusters = pipeline.insights(workouts: clusters)
+
+        #expect(!pipeline.trainings.isEmpty)
+        #expect(Set(pipeline.trainings.map(JournalWorkout.init)) == Set(clusters.filter { $0.day <= pipeline.today }))
+        #expect(pipeline.insights.autoTags == fromClusters.autoTags)
+        // The analysis sums over sets, so the same input gives the same values only up to rounding, and tags with
+        // the same difference come in dictionary order.
+        #expect(Self.rounded(pipeline.insights.impacts) == Self.rounded(fromClusters.impacts))
+        #expect(pipeline.insights.facts == fromClusters.facts)
+    }
+
+    private static func rounded(_ impacts: [ImpactMetric: [TagImpact]]) -> [ImpactMetric: Set<String>] {
+        impacts.mapValues { list in
+            Set(list.map { impact in
+                let value = { (number: Double?) in number.map { String(format: "%.6f", $0) } ?? "–" }
+                return "\(impact.tag) \(impact.withCount)/\(impact.withoutCount) \(impact.status) \(value(impact.meanWith)) \(value(impact.difference))"
+            })
+        }
+    }
 
     /// `--demo --jump`: a beta blocker four nights old and not entered shows as a resting heart rate jump down;
     /// the regular demo, whose phase is entered, shows none.

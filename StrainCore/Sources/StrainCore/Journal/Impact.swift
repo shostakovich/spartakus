@@ -168,21 +168,45 @@ public struct ImpactAnalyzer: Sendable {
 
 // MARK: Everything the journal pages show
 
+/// A training as the journal sees it: its day, the category of its primary recording and its span.
+public struct JournalWorkout: Hashable, Sendable {
+    public var day: LocalDate
+    public var category: ActivityCategory
+    public var start: Date
+    public var end: Date
+
+    public init(day: LocalDate, category: ActivityCategory, start: Date, end: Date) {
+        self.day = day
+        self.category = category
+        self.start = start
+        self.end = end
+    }
+
+    public init(_ cluster: WorkoutCluster, timeZone: TimeZone) {
+        self.init(day: cluster.localDay(fallback: timeZone), category: cluster.primary.category, start: cluster.start, end: cluster.end)
+    }
+
+    /// Cached trainings from before `primaryCategory` fall back to the training's category.
+    public init(_ training: Training) {
+        self.init(day: training.day, category: training.primaryCategory ?? training.category, start: training.start, end: training.end)
+    }
+}
+
 public struct JournalHistoryInput: Sendable {
     public var nights: [NightlyRecovery]
     public var loads: [DailyLoad]
-    /// Deduplicated workouts of the whole history.
-    public var clusters: [WorkoutCluster]
+    /// Every training of the history.
+    public var workouts: [JournalWorkout]
     public var mindful: [MindfulSession]
     /// Lowest heart rate per night (keyed by wake-up day), cached with the daily loads.
     public var nadirs: [LocalDate: NightNadir]
     public var journal: Journal
 
-    public init(nights: [NightlyRecovery], loads: [DailyLoad], clusters: [WorkoutCluster], mindful: [MindfulSession],
+    public init(nights: [NightlyRecovery], loads: [DailyLoad], workouts: [JournalWorkout], mindful: [MindfulSession],
                 nadirs: [LocalDate: NightNadir], journal: Journal) {
         self.nights = nights
         self.loads = loads
-        self.clusters = clusters
+        self.workouts = workouts
         self.mindful = mindful
         self.nadirs = nadirs
         self.journal = journal
@@ -235,7 +259,7 @@ extension MetricsEngine {
         // Facts per day.
         let regularity = SleepRegularityCalculator(config: sleepConfig, timeZone: timeZone)
         let times = Dictionary(nights.map { ($0.night, regularity.times($0)) }, uniquingKeysWith: { first, _ in first })
-        let workoutsByDay = Dictionary(grouping: input.clusters) { $0.localDay(fallback: timeZone) }
+        let workoutsByDay = Dictionary(grouping: input.workouts, by: \.day)
         let mindfulByDay = Dictionary(grouping: input.mindful, by: \.day)
         let firstMindful = input.mindful.map(\.day).min()
         var days = Set(strains.keys)
@@ -251,7 +275,7 @@ extension MetricsEngine {
             }
             facts[day] = DayFacts(
                 day: day, strain: strains[day],
-                workouts: (workoutsByDay[day] ?? []).map { WorkoutFact(category: $0.primary.category, start: $0.start, end: $0.end) },
+                workouts: (workoutsByDay[day] ?? []).map { WorkoutFact(category: $0.category, start: $0.start, end: $0.end) },
                 mindfulMinutes: firstMindful.flatMap { day >= $0 ? (mindfulByDay[day] ?? []).map(\.minutes).reduce(0, +) : nil },
                 nextSleepStart: byNight[next]?.recovery.sleepStart, bedtimeDeltaMinutes: delta
             )

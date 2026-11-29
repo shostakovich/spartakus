@@ -5,6 +5,26 @@ import BackgroundTasks
 import UIKit
 #endif
 
+enum AppState {
+    /// No screen to refresh: launched or left in the background. Always false on the Mac.
+    @MainActor static var isInBackground: Bool {
+        #if os(iOS)
+        UIApplication.shared.applicationState == .background
+        #else
+        false
+        #endif
+    }
+
+    /// False while the iPhone is locked: Health can't be read then. Always true on the Mac.
+    @MainActor static var isProtectedDataAvailable: Bool {
+        #if os(iOS)
+        UIApplication.shared.isProtectedDataAvailable
+        #else
+        true
+        #endif
+    }
+}
+
 /// Keeps a sync running for the ~30 s iOS grants when the app leaves the foreground mid-sync.
 enum BackgroundTime {
     @MainActor

@@ -1,9 +1,10 @@
 import Foundation
 
 /// Everything one primary device knows about one local day, shipped to the other devices.
-/// Heart rate is condensed to one value per source and minute, exactly the granularity dedup works on.
+/// Version 2 carries heart rate at the source's own resolution (`series`). Version 1 (one value per source and
+/// minute) lives in the old zone and is never read.
 public struct DayPackage: Codable, Hashable, Sendable {
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     public var version: Int
     public var day: LocalDate
@@ -11,7 +12,8 @@ public struct DayPackage: Codable, Hashable, Sendable {
     public var workouts: [Workout]
     public var nights: [NightlyRecovery]
     public var activities: [DailyActivity]
-    public var heartRates: [PackedHeartRate]
+    /// Every sample of the day, per source and app.
+    public var series: [PackedSeries]
     /// Added after version 1 shipped: optional in the JSON and left out when empty, so packages of days
     /// without vitals keep their bytes and hash, and older receivers simply ignore the field.
     public var vitals: [VitalSample]
@@ -35,14 +37,14 @@ public struct DayPackage: Codable, Hashable, Sendable {
         self.workouts = workouts.filter { inDay($0.start) }.sorted { $0.ref < $1.ref }
         self.nights = nights.filter { inDay($0.sleepEnd) }.sorted { $0.ref < $1.ref }
         self.activities = activities.filter { $0.day == day }.sorted { $0.ref < $1.ref }
-        self.heartRates = PackedHeartRate.pack(heartRates.filter { inDay($0.timestamp) })
+        series = PackedSeries.pack(heartRates.filter { inDay($0.timestamp) })
         self.vitals = vitals.filter { $0.day == day }.sorted { $0.ref < $1.ref }
         self.mindful = mindful.filter { $0.day == day }.sorted { $0.ref < $1.ref }
         self.daylight = daylight.filter { $0.day == day }.sorted { $0.ref < $1.ref }
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, day, timeZoneIdentifier, workouts, nights, activities, heartRates, vitals, mindful, daylight
+        case version, day, timeZoneIdentifier, workouts, nights, activities, series, vitals, mindful, daylight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -53,7 +55,7 @@ public struct DayPackage: Codable, Hashable, Sendable {
         workouts = try container.decode([Workout].self, forKey: .workouts)
         nights = try container.decode([NightlyRecovery].self, forKey: .nights)
         activities = try container.decode([DailyActivity].self, forKey: .activities)
-        heartRates = try container.decode([PackedHeartRate].self, forKey: .heartRates)
+        series = try container.decodeIfPresent([PackedSeries].self, forKey: .series) ?? []
         vitals = try container.decodeIfPresent([VitalSample].self, forKey: .vitals) ?? []
         mindful = try container.decodeIfPresent([MindfulSession].self, forKey: .mindful) ?? []
         daylight = try container.decodeIfPresent([DaylightSample].self, forKey: .daylight) ?? []
@@ -67,67 +69,64 @@ public struct DayPackage: Codable, Hashable, Sendable {
         try container.encode(workouts, forKey: .workouts)
         try container.encode(nights, forKey: .nights)
         try container.encode(activities, forKey: .activities)
-        try container.encode(heartRates, forKey: .heartRates)
+        try container.encode(series, forKey: .series)
         if !vitals.isEmpty { try container.encode(vitals, forKey: .vitals) }
         if !mindful.isEmpty { try container.encode(mindful, forKey: .mindful) }
         if !daylight.isEmpty { try container.encode(daylight, forKey: .daylight) }
     }
 
     public var unpackedHeartRates: [HeartRateSample] {
-        heartRates.flatMap { $0.unpacked() }
+        get throws { try series.flatMap { try $0.unpacked() } }
     }
 
     public var isEmpty: Bool {
-        workouts.isEmpty && nights.isEmpty && activities.isEmpty && heartRates.isEmpty && vitals.isEmpty && mindful.isEmpty
-            && daylight.isEmpty
+        workouts.isEmpty && nights.isEmpty && activities.isEmpty && series.isEmpty && vitals.isEmpty
+            && mindful.isEmpty && daylight.isEmpty
     }
 }
 
-public struct PackedHeartRate: Codable, Hashable, Sendable {
+/// The heart rate of one source and app over a package's day, every sample, as delta-coded numbers the package's
+/// compression packs well.
+public struct PackedSeries: Codable, Hashable, Sendable {
     public var source: DataSource
     public var bundleID: String?
-    /// Minutes since 1970, ascending.
-    public var minutes: [Int]
+    /// Milliseconds since 1970 of the first sample.
+    public var start: Int64
+    /// Milliseconds from the previous sample (0 for the first).
+    public var deltas: [Int64]
     /// Tenths of a beat per minute.
-    public var bpm: [Int]
+    public var tenths: [Int64]
     /// 0 = all day, 1 = workout, 2 = rest.
     public var contexts: [Int]
 
     static let validRange = 25.0...250.0
 
-    static func pack(_ samples: [HeartRateSample]) -> [PackedHeartRate] {
+    static func pack(_ samples: [HeartRateSample]) -> [PackedSeries] {
         struct Key: Hashable { let source: DataSource; let bundleID: String? }
         let groups = Dictionary(grouping: samples.filter { validRange.contains($0.bpm) }) {
             Key(source: $0.source, bundleID: $0.sourceBundleID)
         }
         return groups.map { key, samples in
-            let byMinute = Dictionary(grouping: samples) { Int(($0.timestamp.timeIntervalSince1970 / 60).rounded(.down)) }
-            let minutes = byMinute.keys.sorted()
-            return PackedHeartRate(
-                source: key.source, bundleID: key.bundleID, minutes: minutes,
-                bpm: minutes.map { minute in
-                    let values = byMinute[minute]!.map(\.bpm)
-                    return Int((values.reduce(0, +) / Double(values.count) * 10).rounded())
-                },
-                contexts: minutes.map { minute in
-                    let contexts = Set(byMinute[minute]!.map(\.context))
-                    if contexts.contains(.workout) { return 1 }
-                    return contexts == [.rest] ? 2 : 0
-                }
+            // One sample per millisecond, as a stored series keeps them.
+            let points = Dictionary(samples.map(HeartRateSeries.Point.init).map { ($0.milliseconds, $0) }, uniquingKeysWith: { _, last in last })
+                .values.sorted { $0.milliseconds < $1.milliseconds }
+            let start = points.first?.milliseconds ?? 0
+            return PackedSeries(
+                source: key.source, bundleID: key.bundleID, start: start,
+                deltas: zip([start] + points.map(\.milliseconds), points.map(\.milliseconds)).map { $1 - $0 },
+                tenths: points.map(\.tenths),
+                contexts: points.map { $0.context == .workout ? 1 : ($0.context == .rest ? 2 : 0) }
             )
         }
         .sorted { ($0.source.rawValue, $0.bundleID ?? "") < ($1.source.rawValue, $1.bundleID ?? "") }
     }
 
-    func unpacked() -> [HeartRateSample] {
-        zip(minutes, zip(bpm, contexts)).map { minute, values in
-            HeartRateSample(
-                ref: SourceRef(source: source, recordID: "m\(minute)\(bundleID.map { "|\($0)" } ?? "")"),
-                timestamp: Date(timeIntervalSince1970: Double(minute) * 60),
-                bpm: Double(values.0) / 10,
-                context: values.1 == 1 ? .workout : (values.1 == 2 ? .rest : .allDay),
-                sourceBundleID: bundleID
-            )
+    func unpacked() throws -> [HeartRateSample] {
+        var time = start
+        return try zip(deltas, zip(tenths, contexts)).map { delta, values in
+            time = try VarintCodec.sum(time, delta)
+            return HeartRateSample(seriesSource: source, bundleID: bundleID, timestamp: HeartRateSeries.date(time), bpm: HeartRateSeries.bpm(values.0),
+                                   context: values.1 == 1 ? .workout : (values.1 == 2 ? .rest : .allDay))
         }
     }
 }

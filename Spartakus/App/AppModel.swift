@@ -1,13 +1,14 @@
 import Foundation
 import Observation
-import SwiftData
+import OSLog
+import SpartakusStore
 import StrainCore
 
 @Observable
 @MainActor
 final class AppModel {
     let settings: AppSettings
-    let store: DataStore
+    let store: LocalStore
     /// Invented data instead of Health, Oura and iCloud; none of them exists then.
     private let demo: DemoData?
     private let healthKit: HealthKitImporter?
@@ -59,33 +60,133 @@ final class AppModel {
     var engine: MetricsEngine { MetricsEngine(settings: settings.metrics) }
     var today: LocalDate { LocalDate(.now, in: .current) }
 
-    init(container: ModelContainer, settings: AppSettings = AppSettings(), demo: DemoData? = nil) {
+    init(store: LocalStore, settings: AppSettings = AppSettings(), demo: DemoData? = nil) {
         self.settings = settings
         self.demo = demo
         appliedMetrics = settings.metrics
-        store = DataStore(modelContainer: container)
+        traceLog = settings.defaults.data(forKey: Self.traceLogKey).flatMap { try? JSONDecoder().decode(SyncTraceLog.self, from: $0) } ?? SyncTraceLog()
+        lastSync = settings.defaults.object(forKey: Self.lastSyncKey) as? Date
+        if settings.defaults.string(forKey: Self.historyCompleteKey) == HistoryBackfill.version { history = .complete }
+        self.store = store
         let isLive = demo == nil
-        healthKit = isLive && HealthKitImporter.isAvailable ? HealthKitImporter() : nil
+        healthKit = isLive && HealthKitImporter.isAvailable
+            ? HealthKitImporter(trackStarts: { refs in (try? await store.trackStarts(refs)) ?? [:] })
+            : nil
         cloudStore = isLive ? CloudKitPackageStore() : nil
         cloudSettings = isLive ? CloudSettingsSync() : nil
         if isLive { ouraAuth = makeOuraAuth() }
     }
 
+    private var hasStarted = false
+    /// Failures no sync clears, e.g. the copy of the old store; shown with the sync's own.
+    private var lastingFailures: [String: Problem] = [:]
+
+    /// The database had its first full import in the foreground. Until then a background launch leaves it alone:
+    /// a first import doesn't fit into a background run and would start over on every wake. Kept across launches.
+    private var isStoreReady: Bool {
+        get { demo != nil || defaults.bool(forKey: Self.storeReadyKey) }
+        set { defaults.set(newValue, forKey: Self.storeReadyKey) }
+    }
+    private static let storeReadyKey = "storeReady.sqlite"
+    private static let pendingRecomputeKey = "pendingRecomputeDays"
+    private static let recomputeAllKey = "recomputeAllPending"
+    /// What the app remembers about the database; it goes when the database is replaced.
+    static let databaseKeys = [historyCompleteKey, storeReadyKey, pendingRecomputeKey, recomputeAllKey]
+
+    /// Copies the journal, goals and overrides from the SwiftData store of older versions, once, in
+    /// the foreground. A failure leaves the old store where it is and tries again on the next start; the journal,
+    /// goals and overrides also come from iCloud meanwhile.
+    private func migrateLegacyStore() async {
+        guard demo == nil, LegacyStore.exists else { return }
+        do {
+            try await LegacyStore.migrate(into: store)
+            lastingFailures["migration"] = nil
+        } catch {
+            lastingFailures["migration"] = Problem(error)
+        }
+        syncFailures.merge(lastingFailures) { _, lasting in lasting }
+    }
+
     func start() async {
+        #if DEBUG
+        if demo != nil, ProcessInfo.processInfo.arguments.contains("--legacy-store-check") { print(await LegacyStore.selfCheck()) }
+        #endif
+        await migrateLegacyStore()
         await prepare()
         await refresh()
-        // Stores from before medication phases or the journal lack workout peaks or the lowest night heart rate;
-        // one full pass fills them in.
-        if (try? await store.hasDerivedMetrics()) == false { await recomputeAll() }
+        // Stores from before medication phases, the journal or a newer training version lack derived values; one
+        // full pass fills them in. Settings changed in the background left the same pass for now.
+        let isMissingDerivedMetrics = (try? await store.hasDerivedMetrics()) == false
+        if recomputeAllPending || isMissingDerivedMetrics { await recomputeAll() }
         await refreshJournal()
         await refreshGoals()
         // The sport colours on Heute need the trainings before the first sync ends.
         await refreshTrainings()
-        await sync()
+        staleScreen = false
+        staleTrainings = false
+        staleJournal = false
+        await sync(trigger: "start")
+        // The main source imported: Health on a source, iCloud on a receiver. Oura failing (an expired connection) or
+        // the upload failing (no iCloud) must not keep the background idle.
+        if syncFailures[isSource ? "healthkit" : "icloud"] == nil { isStoreReady = true }
+        // Coming to the foreground during the start (it does at launch) must not start a second sync.
+        hasStarted = true
         if let invented = DemoMode.problem {
             problem = (invented, DemoMode.problemInSettings ? .settings : .main)
             syncFailures["icloud"] = invented
         }
+    }
+
+    /// The last sync is older than this when the app comes back: sync again.
+    private static let activeSyncAge: TimeInterval = 10 * 60
+
+    /// The app came to the foreground: shows what background runs changed, and syncs when the last sync is a while ago.
+    func becameActive() async {
+        guard hasStarted else { return }
+        if recomputeAllPending { await recomputeAll() } else { await recomputePending() }
+        await refreshStale()
+        if syncWanted || lastSync.map({ Date.now.timeIntervalSince($0) > Self.activeSyncAge }) ?? true { await sync(trigger: "active") }
+    }
+
+    // MARK: Stale views
+
+    /// Changed by a run nobody saw (in the background); refreshed when the app is active again.
+    private var staleScreen = false
+    private var staleTrainings = false
+    private var staleJournal = false
+    /// Computed when Trends shows (`ensureTrends`), not after every sync.
+    private(set) var trendsAreStale = true
+
+    /// The data behind trainings, the journal analysis and trends changed.
+    private func historyChanged() {
+        staleTrainings = true
+        staleJournal = true
+        trendsAreStale = true
+    }
+
+    /// Refreshes what is stale, unless the app is in the background, where nobody would see it.
+    /// `journal`: false leaves the journal analysis (the whole history) for later, e.g. between history chunks.
+    private func refreshStale(slot: TraceSlot = .regular, journal: Bool = true) async {
+        guard !AppState.isInBackground else { return }
+        if staleScreen {
+            staleScreen = false
+            await measure("screen", in: slot) { await refresh() }
+        }
+        if staleTrainings {
+            staleTrainings = false
+            await measure("trainings", in: slot) { await refreshTrainings() }
+        }
+        if journal, staleJournal {
+            staleJournal = false
+            await measure("journal", in: slot) { await refreshJournal() }
+        }
+    }
+
+    /// For Trends: computes the summary when the data changed since the last time.
+    func ensureTrends() async {
+        guard trendsAreStale else { return }
+        trendsAreStale = false
+        await refreshTrends()
     }
 
     private var preparation: Task<Void, Never>?
@@ -108,7 +209,9 @@ final class AppModel {
         await refreshOuraStatus()
         healthNeedsAuthorization = await healthKit?.needsAuthorization() ?? false
         if settings.deviceRole == .source, let healthKit {
-            await healthKit.observeChanges { [weak self] in await self?.backgroundSync(reason: "health") }
+            await healthKit.observeChanges { [weak self] isWorkout in
+                await self?.backgroundSync(reason: isWorkout ? "health.workout" : "health")
+            }
         }
         if settings.deviceRole == .receiver, let cloudStore {
             do { try await cloudStore.subscribeToChanges() } catch { syncFailures["push"] = Problem(error) }
@@ -117,7 +220,7 @@ final class AppModel {
 
     // MARK: Sync
 
-    /// Older nights and trainings and the rest of the iCloud upload, after the regular sync.
+    /// Older heart rate, nights and trainings and the rest of the iCloud upload, after the regular sync.
     enum HistoryState: Equatable {
         case pending
         case loading(HistoryBackfill.Kind, reachedBack: LocalDate?)
@@ -125,29 +228,84 @@ final class AppModel {
         case complete
     }
 
-    private(set) var history: HistoryState = .pending
+    /// Kept across launches (with the backfill passes it was reached with), so a background launch knows the
+    /// history is done; a new backfill pass in an update starts it again.
+    private(set) var history: HistoryState = .pending {
+        didSet {
+            guard (oldValue == .complete) != (history == .complete) else { return }
+            defaults.set(history == .complete ? HistoryBackfill.version : nil, forKey: Self.historyCompleteKey)
+        }
+    }
+    /// Per database: the SQLite store starts with an empty history.
+    private static let historyCompleteKey = "historyComplete.sqlite"
     private var historyTask: Task<Bool, Never>?
 
     private var isSource: Bool { demo == nil && settings.deviceRole == .source }
 
-    private func importers() -> [any SourceImporter] {
+    /// How one regular pass runs.
+    private struct SyncRun {
+        var full = false
+        /// No screen: nothing is refreshed for it, and Oura and the upload are throttled.
+        var inBackground = false
+        /// Woken by Health, also while the app is open: Health is read, Oura isn't, and the upload is throttled
+        /// unless the import brought a new or changed workout.
+        var fromHealth = false
+    }
+
+    /// In the background Oura is asked at most this often; it revises its days slowly.
+    private static let backgroundOuraInterval: TimeInterval = 2 * 3600
+    /// In the background day packages go up at most this often, except after a workout.
+    private static let backgroundUploadInterval: TimeInterval = 30 * 60
+    /// Health wakes the app for every changed type, also while it is used; most wakes carry nothing new.
+    private static let wakeThrottle: [String: TimeInterval] = ["health": 15 * 60, "health.workout": 60]
+
+    /// Kept across launches: a background launch must know when it last synced.
+    private func stored(_ key: String) -> Date? { defaults.object(forKey: key) as? Date }
+    private var lastOuraSync: Date? {
+        get { stored("lastOuraSync") }
+        set { defaults.set(newValue, forKey: "lastOuraSync") }
+    }
+    private var lastUploadAt: Date? {
+        get { stored("lastUploadAt") }
+        set { defaults.set(newValue, forKey: "lastUploadAt") }
+    }
+    /// A wake that was skipped (throttle, locked iPhone) may have carried something new, e.g. the morning's HRV:
+    /// the next time the app is active it syncs even if the last sync is recent. Kept across launches.
+    private var syncWanted: Bool {
+        get { defaults.bool(forKey: "syncWanted") }
+        set { defaults.set(newValue, forKey: "syncWanted") }
+    }
+    /// Settings that came from another device while the app was in the background; recomputed when it is active.
+    private var recomputeAllPending: Bool {
+        get { defaults.bool(forKey: Self.recomputeAllKey) }
+        set { defaults.set(newValue, forKey: Self.recomputeAllKey) }
+    }
+
+    private func importers(for run: SyncRun) -> [any SourceImporter] {
         if let demo { return DemoMode.isEmpty ? [] : [DemoImporter(data: demo)] }
         guard isSource else { return cloudStore.map { [CloudImporter(remote: $0)] } ?? [] }
         var importers: [any SourceImporter] = []
         if let healthKit { importers.append(healthKit) }
-        if isOuraConnected, let ouraAuth {
+        // Health wakes say nothing about Oura; it comes with starts, pulls, the button and background refresh.
+        let ouraIsDue = !run.fromHealth
+            && (!run.inBackground || lastOuraSync.map { Date.now.timeIntervalSince($0) >= Self.backgroundOuraInterval } ?? true)
+        if isOuraConnected, let ouraAuth, ouraIsDue {
             importers.append(OuraImporter(client: OuraAPIClient(http: URLSession.shared, tokens: ouraAuth)))
         }
         return importers
     }
 
     /// Stage 1 (what Heute needs) right away, then stage 2 (history) continues while the app is open.
-    func sync(full: Bool = false) async {
+    /// `trigger` names the run in the protocol (`start`, `active`, `pull`, `button`).
+    func sync(full: Bool = false, trigger: String = "button") async {
         guard !isSyncing else { return }
         await stopHistoryWork()
         isSyncing = true
-        await BackgroundTime.extend("sync") { await self.syncRecent(full: full) }
-        await syncAgainIfRequested()
+        let trace = beginTrace(full ? "full" : trigger)
+        let run = SyncRun(full: full, inBackground: AppState.isInBackground)
+        await BackgroundTime.extend("sync") { await self.syncRecent(run) }
+        await syncAgainIfRequested(run)
+        endTrace(trace)
         isSyncing = false
         startHistoryWork()
     }
@@ -155,76 +313,192 @@ final class AppModel {
     /// A push that arrived during a sync: one more regular pass afterwards.
     private var syncRequested = false
 
-    private func syncAgainIfRequested() async {
+    private func syncAgainIfRequested(_ run: SyncRun) async {
+        var again = run
+        again.full = false
         while syncRequested {
             syncRequested = false
-            await syncRecent(full: false)
+            await syncRecent(again)
         }
     }
 
-    /// Stage 1 only: from HealthKit background delivery, CloudKit push and background refresh.
-    /// Health wakes the app for every changed type at once, so those calls are throttled.
+    /// Stage 1 only: from HealthKit background delivery (`health`, `health.workout`), CloudKit push and background
+    /// refresh. Never starts the history: that runs while the app is open or in the processing task on power.
     func backgroundSync(reason: String) async {
-        await prepare()
-        if reason == "health", let lastSync, Date.now.timeIntervalSince(lastSync) < 60 { return }
+        let trace = isSyncing ? nil : beginTrace(reason)
+        guard isStoreReady else {
+            count(1, "storeNotReady")
+            syncWanted = true
+            skipTrace(trace)
+            return
+        }
+        // Health can't be read while the iPhone is locked; a run would fail and then recompute and upload for nothing.
+        if isSource, !AppState.isProtectedDataAvailable {
+            count(1, "locked")
+            syncWanted = true
+            skipTrace(trace)
+            return
+        }
+        await measure("prepare") { await prepare() }
+        // Health calls its observers when they are registered: while the app starts in the foreground, the start's
+        // own sync covers what they report.
+        if reason.hasPrefix("health"), !hasStarted, !AppState.isInBackground {
+            syncWanted = true
+            skipTrace(trace)
+            return
+        }
+        if let wait = Self.wakeThrottle[reason], let lastSync, Date.now.timeIntervalSince(lastSync) < wait {
+            syncWanted = true
+            skipTrace(trace)
+            return
+        }
         guard !isSyncing else {
             // Health changes are picked up by the anchors on the next run anyway; a push may have no next trigger.
             if reason == "push" { syncRequested = true }
+            skipTrace(trace)
             return
         }
         isSyncing = true
+        let run = SyncRun(inBackground: AppState.isInBackground, fromHealth: reason.hasPrefix("health"))
         await BackgroundTime.extend("sync.\(reason)") {
-            await self.syncRecent(full: false)
-            await self.syncAgainIfRequested()
+            await self.syncRecent(run)
+            await self.syncAgainIfRequested(run)
         }
+        endTrace(trace)
         isSyncing = false
-        startHistoryWork()
+        if !run.inBackground { startHistoryWork() }
         BackgroundScheduler.schedule(historyPending: history != .complete)
     }
 
     /// Stage 1 and 2 in a background processing task. Returns true when the history is complete.
     func backgroundHistory() async -> Bool {
-        await prepare()
+        guard isStoreReady else { return false }
+        let trace = beginTrace("history.task")
+        await measure("prepare") { await prepare() }
         await stopHistoryWork()
+        // A locked iPhone can't read Health, which is how the night usually finds it; what needs no Health goes on.
+        if isSource, !AppState.isProtectedDataAvailable {
+            count(1, "locked")
+            await recomputePending()
+            let uploaded = await uploadRemaining(slot: .regular)
+            endTrace(trace)
+            return uploaded && history == .complete
+        }
         if !isSyncing {
             isSyncing = true
-            await syncRecent(full: false)
+            await syncRecent(SyncRun(inBackground: AppState.isInBackground))
             isSyncing = false
         }
+        // On power: the days background runs left for later.
+        await recomputePending()
+        endTrace(trace)
         return await runHistoryWork()
+    }
+
+    // MARK: Protocol
+
+    /// A regular sync and the history work can run at the same time; each has its own run.
+    enum TraceSlot { case regular, history }
+
+    private static let traceLogKey = "syncTraceLog"
+    private(set) var traceLog: SyncTraceLog
+    private var traces: [TraceSlot: SyncTrace] = [:]
+    private let signposter = OSSignposter(subsystem: "de.rocu.spartakus", category: "sync")
+
+    /// Starts a run in `slot` unless one is running there. Returns its id for `endTrace`, nil when it joined one.
+    private func beginTrace(_ trigger: String, _ slot: TraceSlot = .regular) -> UUID? {
+        guard traces[slot] == nil else { return nil }
+        let trace = SyncTrace(trigger: trigger, started: .now, inBackground: AppState.isInBackground)
+        traces[slot] = trace
+        return trace.id
+    }
+
+    /// Ends and stores the run `id`; does nothing for nil or another run.
+    private func endTrace(_ id: UUID?, _ slot: TraceSlot = .regular) {
+        guard let id, var trace = traces[slot], trace.id == id else { return }
+        traces[slot] = nil
+        trace.seconds = Date.now.timeIntervalSince(trace.started)
+        traceLog.append(trace)
+        defaults.set(try? JSONEncoder().encode(traceLog), forKey: Self.traceLogKey)
+    }
+
+    /// A wake that did nothing because of the throttle or a running sync; kept so the wakes per day show.
+    private func skipTrace(_ id: UUID?) {
+        count(1, "skipped")
+        endTrace(id)
+    }
+
+    /// Runs `work` as a phase of the run in `slot`, also as a signpost interval for Instruments.
+    private func measure<T>(_ phase: String, in slot: TraceSlot = .regular, _ work: () async throws -> T) async rethrows -> T {
+        let interval = signposter.beginInterval("sync", id: signposter.makeSignpostID(), "\(phase, privacy: .public)")
+        let start = ContinuousClock.now
+        defer {
+            traces[slot]?.add(phase: phase, seconds: SyncTrace.seconds(ContinuousClock.now - start))
+            signposter.endInterval("sync", interval)
+        }
+        return try await work()
+    }
+
+    private func count(_ value: Int, _ key: String, in slot: TraceSlot = .regular) {
+        traces[slot]?.add(value, to: key)
+    }
+
+    /// Heart rate inside the last trainings per source; nil without Health.
+    func heartRateResolution() async throws -> [HeartRateResolution]? {
+        try await healthKit?.heartRateResolution()
+    }
+
+    func storeStatistics() async throws -> StoreStatistics {
+        try await store.statistics()
     }
 
     private func note(_ error: any Error) {
         syncFailures["local"] = Problem(error)
     }
 
-    /// Regular import, recompute, refresh; only then the upload of the recently changed days.
-    private func syncRecent(full: Bool) async {
-        let importers = importers()
+    /// Regular import, recompute, refresh what is on screen; only then the upload of the recently changed days.
+    private func syncRecent(_ run: SyncRun) async {
+        let importers = importers(for: run)
         guard !importers.isEmpty else { return }
 
-        let report = await SyncCoordinator(importers: importers, store: store).sync(fullResync: full)
-        syncFailures = report.failures
+        let report = await SyncCoordinator(importers: importers, store: store).sync(fullResync: run.full)
+        traces[.regular]?.add(report)
+        syncFailures = report.failures.merging(lastingFailures) { _, lasting in lasting }
+        if report.failures.isEmpty { syncWanted = false }
         lastSync = .now
+        defaults.set(lastSync, forKey: Self.lastSyncKey)
+        if importers.contains(where: { $0.id == "oura" }), report.failures["oura"] == nil { lastOuraSync = .now }
         do {
             var days = report.affectedDays.union([today, today.adding(days: -1)])
-            if full, let first = try await store.earliestDataDay() {
+            if run.full, let first = try await store.earliestDataDay() {
                 days.formUnion(LocalDate.range(first, through: today))
             }
-            try await store.recomputeLoads(days: days, engine: engine)
+            count(days.count, "days.recomputed")
+            try await measure("recompute") { try await recompute(days, deferMoved: run.inBackground) }
         } catch {
             note(error)
         }
+        if run.full || !report.affectedDays.isEmpty || !report.vitalDays.isEmpty { historyChanged() }
+        staleScreen = true
         await refreshOuraStatus()
-        await refresh()
-        if full { history = .pending }
+        await refreshStale()
+        if run.full { history = .pending }
         if isSource {
-            if full { try? await store.resetUploadedHashes() }
+            if run.full { try? await store.resetUploadedHashes() }
             markForUpload(report.affectedDays.union(report.vitalDays).union([today, today.adding(days: -1)]))
-            if await uploadPending(limit: 30) != true, history == .complete { history = .pending }
+            let throttled = run.inBackground || run.fromHealth
+            let newWorkout = report.changedWorkouts > 0
+            let uploadIsDue = !throttled || newWorkout
+                || lastUploadAt.map { Date.now.timeIntervalSince($0) >= Self.backgroundUploadInterval } ?? true
+            if uploadIsDue {
+                if await uploadPending(limit: 30) != true, history == .complete { history = .pending }
+            } else {
+                count(1, "upload.deferred")
+            }
         }
-        await refreshTrends()
     }
+
+    private static let lastSyncKey = "lastSync"
 
     private func startHistoryWork() {
         guard historyTask == nil, isSource, history != .complete else { return }
@@ -242,44 +516,110 @@ final class AppModel {
         historyTask = nil
     }
 
-    /// Older nights, then older trainings chunk by chunk (each recomputed and visible right away), then the
-    /// remaining day packages in portions. Stops between steps when cancelled; the next run continues there.
+    /// The history passes chunk by chunk (each recomputed and visible right away: recent heart rate, nights,
+    /// trainings, the rest of the heart rate), then the remaining day packages in portions. Stops between steps when cancelled; the next run continues there.
     private func runHistoryWork() async -> Bool {
         guard isSource else { return true }
-        let coordinator = SyncCoordinator(importers: importers(), store: store)
-        history = .loading(.nights, reachedBack: nil)
+        let run = beginTrace("history", .history)
+        defer { endTrace(run, .history) }
+        // The history is all of the source's past: Oura is never left out here.
+        let coordinator = SyncCoordinator(importers: importers(for: SyncRun()), store: store)
+        history = .loading(HistoryBackfill.all[0].kind, reachedBack: nil)
         while !Task.isCancelled {
-            let step = await coordinator.backfillStep()
+            let step = await measure("backfill", in: .history) { await coordinator.backfillStep() }
             for (id, failure) in step.failures { syncFailures["\(id).history"] = failure }
             guard step.progressed else { break }
-            history = .loading(step.kind ?? .nights, reachedBack: step.reachedBack)
+            count(1, "chunks.\(step.kind?.rawValue ?? "")", in: .history)
+            history = .loading(step.kind ?? HistoryBackfill.all[0].kind, reachedBack: step.reachedBack)
             // Nights also move the resting HR baseline of the 30 days after the chunk.
             var days = step.affectedDays
             if step.kind == .nights, let newest = step.affectedDays.max() {
                 days.formUnion(LocalDate.range(newest, through: newest.adding(days: 31)))
             }
-            do { try await store.recomputeLoads(days: days, engine: engine) } catch { note(error) }
+            count(days.count, "days.recomputed", in: .history)
+            do {
+                // The history runs in the foreground or on power, where the days a new peak moves can follow at once.
+                try await measure("recompute", in: .history) { try await recompute(days, deferMoved: false, slot: .history) }
+            } catch {
+                note(error)
+            }
             markForUpload(step.affectedDays)
-            await refreshTrends()
+            // The trainings show each chunk as it arrives; the journal analysis runs once at the end.
+            historyChanged()
+            await refreshStale(slot: .history, journal: false)
         }
         guard !Task.isCancelled else { history = .pending; return false }
-        await refresh()
+        staleScreen = true
+        await refreshStale(slot: .history)
         history = .uploading
-        while !Task.isCancelled {
-            guard let complete = await uploadPending(limit: 20) else { break }
-            if complete {
-                history = .complete
-                return true
-            }
+        if await uploadRemaining(slot: .history) {
+            history = .complete
+            return true
         }
         history = .pending
         return false
     }
 
+    /// Uploads what is left a portion at a time, until done, failed or cancelled. True when everything is up.
+    private func uploadRemaining(slot: TraceSlot) async -> Bool {
+        while !Task.isCancelled {
+            guard let complete = await uploadPending(limit: 20, slot: slot) else { return false }
+            if complete { return true }
+        }
+        return false
+    }
+
+    /// Days a changed peak moved the max heart rate of (DECISIONS.md, 8), waiting for the foreground or power;
+    /// kept across launches.
+    private var pendingRecomputeDays: Set<LocalDate> {
+        get { Set((defaults.stringArray(forKey: Self.pendingRecomputeKey) ?? []).compactMap(LocalDate.init(isoString:))) }
+        set { defaults.set(newValue.map(\.description).sorted(), forKey: Self.pendingRecomputeKey) }
+    }
+
+    /// Recomputes `days`, then the days whose max heart rate their new peaks moved (also among `days`): right away,
+    /// or with `deferMoved` (a background run on battery) when the app is next in the foreground. Moved days don't
+    /// move peaks again.
+    private func recompute(_ days: Set<LocalDate>, deferMoved: Bool, slot: TraceSlot = .regular) async throws {
+        let moved = try await store.recomputeLoads(days: days, engine: engine)
+        count(moved.count, "days.maxHeartRate", in: slot)
+        guard !moved.isEmpty else { return }
+        historyChanged()
+        if deferMoved {
+            pendingRecomputeDays = pendingRecomputeDays.union(moved)
+        } else {
+            // Days another run defers meanwhile stay pending.
+            let pending = pendingRecomputeDays
+            try await store.recomputeLoads(days: moved.union(pending), engine: engine)
+            pendingRecomputeDays = pendingRecomputeDays.subtracting(pending)
+        }
+    }
+
+    /// Catches up on days left by background runs.
+    private func recomputePending() async {
+        let pending = pendingRecomputeDays
+        guard !pending.isEmpty else { return }
+        do {
+            try await recompute(pending, deferMoved: false)
+            pendingRecomputeDays = pendingRecomputeDays.subtracting(pending)
+            historyChanged()
+        } catch {
+            note(error)
+        }
+    }
+
+    /// Every day again. The flag stays set until the pass is done, so a run the app was stopped in starts over.
     func recomputeAll() async {
         do {
-            guard let first = try await store.earliestDataDay() else { return }
-            try await store.recomputeLoads(days: Set(LocalDate.range(first, through: today)), engine: engine)
+            recomputeAllPending = true
+            guard let first = try await store.earliestDataDay() else {
+                recomputeAllPending = false
+                return
+            }
+            let pending = pendingRecomputeDays
+            try await recompute(Set(LocalDate.range(first, through: today)), deferMoved: false)
+            pendingRecomputeDays = pendingRecomputeDays.subtracting(pending)
+            recomputeAllPending = false
+            historyChanged()
             await refresh()
         } catch {
             note(error)
@@ -315,8 +655,8 @@ final class AppModel {
         }
     }
 
-    /// All nights and vitals: only after a sync, a settings change or when Trends opens.
-    func refreshTrends() async {
+    /// All nights and vitals: only when Trends shows and the data changed (`ensureTrends`).
+    private func refreshTrends() async {
         let engine = engine, today = today
         do {
             let raw = try await store.allNights()
@@ -328,8 +668,6 @@ final class AppModel {
         } catch {
             note(error)
         }
-        await refreshTrainings()
-        await refreshJournal()
     }
 
     func refreshTrainings() async {
@@ -379,7 +717,7 @@ final class AppModel {
         let engine = engine
         do {
             journal = try await store.journal()
-            let input = try await store.journalInput(engine: engine)
+            let input = try await store.journalInput()
             journalInsights = await Task.detached(priority: .utility) { engine.journalInsights(input) }.value
         } catch {
             note(error)
@@ -450,7 +788,7 @@ final class AppModel {
 
     var currentPhase: MedicationPhase? { engine.schedule.phase(on: today) }
 
-    var phaseMaxHeartRates: [UUID: MaxHeartRateEstimate] { engine.maxHeartRates(workoutPeaks: workoutPeaks) }
+    var phaseMaxHeartRates: [UUID: MaxHeartRateEstimate] { engine.maxHeartRates(workoutPeaks: workoutPeaks, today: today) }
 
     /// The jump banner: only for today, and not again after "Nein" for a run that had already started.
     var visibleJump: RestingHeartRateJump? {
@@ -507,7 +845,7 @@ final class AppModel {
         do {
             try await store.addOverride(override)
             cloudSettings?.push(overrides: try await store.loggedOverrides())
-            try await store.recomputeLoads(days: Set(days.flatMap { [$0.adding(days: -1), $0, $0.adding(days: 1)] }), engine: engine)
+            try await recompute(Set(days.flatMap { [$0.adding(days: -1), $0, $0.adding(days: 1)] }), deferMoved: false)
             await refresh()
             await refreshTrainings()
         } catch {
@@ -528,16 +866,28 @@ final class AppModel {
         pendingUploadDays = pendingUploadDays.union(days)
     }
 
-    /// Uploads at most `limit` packages, newest first. Returns whether everything is uploaded, nil on failure.
-    private func uploadPending(limit: Int) async -> Bool? {
+    /// Uploads at most `limit` packages, newest first, and a few tracks. Returns whether everything is uploaded,
+    /// nil on failure.
+    private func uploadPending(limit: Int, slot: TraceSlot = .regular) async -> Bool? {
         guard let cloudStore else { return true }
         do {
-            let outcome = try await PackageUploader(local: store, remote: cloudStore)
-                .upload(changedDays: pendingUploadDays, limit: limit)
-            pendingUploadDays = outcome.remainingChanged
+            let changed = pendingUploadDays
+            let uploader = PackageUploader(local: store, remote: cloudStore)
+            let (outcome, tracks) = try await measure("upload", in: slot) {
+                try? await cloudStore.markOldZone()
+                return (try await uploader.upload(changedDays: changed, limit: limit), try await uploader.uploadTracks(limit: limit / 2))
+            }
+            count(tracks, "tracks.uploaded", in: slot)
+            count(outcome.built, "packages.built", in: slot)
+            count(outcome.uploaded.count, "packages.uploaded", in: slot)
+            count(outcome.uploadedBytes, "bytes", in: slot)
+            // Days marked while the upload ran stay marked.
+            pendingUploadDays = pendingUploadDays.subtracting(changed).union(outcome.remainingChanged)
             if !outcome.uploaded.isEmpty { lastUpload = (.now, outcome.uploaded.count) }
+            lastUploadAt = .now
             syncFailures["icloud"] = nil
-            return outcome.isComplete
+            // Tracks left over keep the history open, so the next portion takes them along.
+            return outcome.isComplete && tracks < limit / 2
         } catch {
             syncFailures["icloud"] = Problem(error)
             return nil
@@ -550,7 +900,7 @@ final class AppModel {
         appliedMetrics = settings.metrics
         cloudSettings?.push(metrics: settings.metrics)
         await recomputeAll()
-        await refreshTrends()
+        await refreshStale()
     }
 
     private func pullCloudSettings() async {
@@ -583,11 +933,31 @@ final class AppModel {
             note(error)
         }
         if changed {
-            await recomputeAll()
-            await refreshTrends()
+            // A background launch reads the settings before anything else; recomputing every day there would
+            // cost more than the whole sync. The flag survives the app being stopped.
+            if AppState.isInBackground {
+                recomputeAllPending = true
+            } else {
+                await recomputeAll()
+            }
+            historyChanged()
+            await refreshStale()
         } else if journalChanged {
-            await refreshJournal()
+            staleJournal = true
+            await refreshStale()
         }
+    }
+
+    /// The track of a training: from the first member that has one, on a receiver fetched from iCloud once.
+    func track(of cluster: WorkoutCluster) async -> WorkoutTrack? {
+        for member in cluster.members where member.hasRoute == true {
+            if let stored = try? await store.track(of: member.ref) { return stored }
+            if settings.deviceRole == .receiver, let cloudStore, let fetched = try? await cloudStore.track(of: member.ref) {
+                try? await store.save(fetched: fetched)
+                return fetched
+            }
+        }
+        return nil
     }
 
     func detail(clusterID: String, day: LocalDate) async -> WorkoutDetail? {
@@ -628,9 +998,9 @@ final class AppModel {
         do {
             try await ouraAuth?.disconnect()
             if deleteData {
-                try await store.deleteAll(of: .ouraAPI)
+                markForUpload(try await store.deleteAll(of: .ouraAPI))
                 await recomputeAll()
-                await refreshTrends()
+                await refreshStale()
             }
         } catch {
             problem = (Problem(error), .settings)

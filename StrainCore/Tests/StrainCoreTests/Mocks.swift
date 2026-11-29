@@ -80,7 +80,7 @@ final class MockOuraFetching: OuraFetching, @unchecked Sendable {
 
     func heartRate(from: Date, to: Date) async throws -> [OuraHeartRate] {
         calls.withValue { $0.append("heartrate \(ISODate.string(from)) \(ISODate.string(to))") }
-        return heartRates
+        return heartRates.filter { sample in ISODate.parse(sample.timestamp).map { $0 >= from && $0 < to } ?? true }
     }
 }
 
@@ -133,10 +133,44 @@ final class MockStore: CanonicalStore, @unchecked Sendable {
     let applied = Locked<[(String, ImportBatch)]>([])
     var deletedDays: Set<LocalDate> = []
     var firstAllDayHeartRates: [DataSource: Date] = [:]
+    /// What `stored` answers from; `apply` leaves it alone.
+    var contents = ImportBatch()
+    let storedQueries = Locked<[RecordKind]>([])
+    let storedIntervals = Locked<[DateInterval]>([])
 
     func anchor(for importerID: String) async throws -> SyncAnchor? { anchors.current[importerID] }
 
     func firstAllDayHeartRate(of source: DataSource) async throws -> Date? { firstAllDayHeartRates[source] }
+
+    func stored(_ kind: RecordKind, keys: [SourceRef]) async throws -> ImportBatch {
+        storedQueries.withValue { $0.append(kind) }
+        let wanted = Set(keys)
+        var result = ImportBatch()
+        result.workouts = contents.workouts.filter { kind == .workout && wanted.contains($0.ref) }
+        result.nights = contents.nights.filter { kind == .night && wanted.contains($0.ref) }
+        result.activities = contents.activities.filter { kind == .activity && wanted.contains($0.ref) }
+        result.vitals = contents.vitals.filter { kind == .vital && wanted.contains($0.ref) }
+        result.mindful = contents.mindful.filter { kind == .mindful && wanted.contains($0.ref) }
+        result.daylight = contents.daylight.filter { kind == .daylight && wanted.contains($0.ref) }
+        return result
+    }
+
+    func stored(_ kind: RecordKind, sources: Set<DataSource>, in interval: DateInterval) async throws -> ImportBatch {
+        storedQueries.withValue { $0.append(kind) }
+        storedIntervals.withValue { $0.append(interval) }
+        let inside = { (source: DataSource, date: Date) in sources.contains(source) && date >= interval.start && date < interval.end }
+        var result = ImportBatch()
+        switch kind {
+        case .workout: result.workouts = contents.workouts.filter { inside($0.source, $0.start) }
+        case .heartRate: result.heartRates = contents.heartRates.filter { inside($0.source, $0.timestamp) }
+        case .night: result.nights = contents.nights.filter { inside($0.source, $0.sleepEnd) }
+        case .activity: result.activities = contents.activities.filter { inside($0.ref.source, $0.day.startDate(in: Fixtures.utc)) }
+        case .vital: result.vitals = contents.vitals.filter { inside($0.source, $0.date) }
+        case .mindful: result.mindful = contents.mindful.filter { inside($0.source, $0.start) }
+        case .daylight: result.daylight = contents.daylight.filter { inside($0.source, $0.start) }
+        }
+        return result
+    }
 
     func apply(_ batch: ImportBatch, anchor: SyncAnchor, importerID: String) async throws -> Set<LocalDate> {
         applied.withValue { $0.append((importerID, batch)) }

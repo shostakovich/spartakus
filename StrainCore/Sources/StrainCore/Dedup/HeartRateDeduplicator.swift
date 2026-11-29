@@ -40,7 +40,26 @@ public struct HeartRateDeduplicator: Sendable {
         self.validRange = validRange
     }
 
+    /// One mean per minute of the source chosen for it.
     public func deduplicate(_ samples: [HeartRateSample], workoutWindows: [WorkoutWindow] = []) -> [HeartRateMinute] {
+        winners(samples, workoutWindows: workoutWindows).map { start, winner in
+            let mean = winner.samples.map(\.bpm).reduce(0, +) / Double(winner.samples.count)
+            return HeartRateMinute(start: start, bpm: mean, source: winner.source, isWorkout: winner.isWorkout)
+        }
+    }
+
+    /// Every sample of the source chosen for its minute, at its own time: the same choice as `deduplicate`, at the
+    /// source's own resolution. `start` is then the sample's time, not a minute.
+    public func readings(_ samples: [HeartRateSample], workoutWindows: [WorkoutWindow] = []) -> [HeartRateMinute] {
+        winners(samples, workoutWindows: workoutWindows).flatMap { _, winner in
+            winner.samples.sorted { ($0.timestamp, $0.ref) < ($1.timestamp, $1.ref) }.map {
+                HeartRateMinute(start: $0.timestamp, bpm: $0.bpm, source: winner.source, isWorkout: winner.isWorkout)
+            }
+        }
+    }
+
+    /// The winning source per bucket, oldest bucket first.
+    private func winners(_ samples: [HeartRateSample], workoutWindows: [WorkoutWindow]) -> [(start: Date, winner: Candidate)] {
         var seen = Set<SourceRef>()
         var buckets: [Int64: [DataSource: [HeartRateSample]]] = [:]
         for sample in samples where validRange.contains(sample.bpm) && seen.insert(sample.ref).inserted {
@@ -61,9 +80,7 @@ public struct HeartRateDeduplicator: Sendable {
                         || (windowsBySource[source] ?? []).contains { $0.interval.contains(start) }
                 )
             }
-            let winner = candidates.min { rankKey($0) < rankKey($1) }!
-            let mean = winner.samples.map(\.bpm).reduce(0, +) / Double(winner.samples.count)
-            return HeartRateMinute(start: start, bpm: mean, source: winner.source, isWorkout: winner.isWorkout)
+            return (start, candidates.min { rankKey($0) < rankKey($1) }!)
         }
     }
 

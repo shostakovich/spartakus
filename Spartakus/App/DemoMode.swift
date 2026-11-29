@@ -1,5 +1,5 @@
 import Foundation
-import SwiftData
+import SpartakusStore
 import StrainCore
 
 /// `--demo` on the command line: invented data in a store in memory. Nothing is read from or written to
@@ -58,9 +58,8 @@ enum DemoMode {
         }
     }
 
-    static func container() -> ModelContainer {
-        let schema = SwiftData.Schema(PersistenceModels.models)
-        return try! ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+    static func store() -> LocalStore {
+        try! LocalStore.inMemory()
     }
 }
 

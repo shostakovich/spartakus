@@ -66,10 +66,7 @@ public enum OuraMapper {
             case "sleep", "rest": .rest
             default: .allDay
             }
-            return HeartRateSample(
-                ref: SourceRef(source: .ouraAPI, recordID: "hr-\(Int(timestamp.timeIntervalSince1970))"),
-                timestamp: timestamp, bpm: sample.bpm, context: context, sourceBundleID: bundleID
-            )
+            return HeartRateSample(seriesSource: .ouraAPI, bundleID: bundleID, timestamp: timestamp, bpm: sample.bpm, context: context)
         }
     }
 

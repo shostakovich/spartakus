@@ -108,7 +108,9 @@ struct OuraMapperTests {
         let mapped = OuraMapper.heartRates(samples)
 
         #expect(mapped.map(\.context) == [.workout, .rest, .allDay])
-        #expect(mapped[0].ref.recordID == "hr-\(Int(Fixtures.date("2026-11-20T08:00:00Z").timeIntervalSince1970))")
+        // Source, app and time are the identity, as in a stored series.
+        #expect(mapped[0].ref == HeartRateSample.seriesRef(source: .ouraAPI, bundleID: OuraMapper.bundleID,
+                                                           milliseconds: Int64(Fixtures.date("2026-11-20T08:00:00Z").timeIntervalSince1970) * 1000))
         #expect(OuraMapper.heartRates(samples) == mapped)
     }
 }

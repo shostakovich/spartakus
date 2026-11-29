@@ -37,7 +37,7 @@ struct TodayView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .onPage()
         .navigationTitle(title)
-        .refreshable { await model.sync() }
+        .refreshable { await model.sync(trigger: "pull") }
         .toolbar { toolbar }
         .sheet(item: $phaseDraft) { draft in
             NavigationStack { PhaseEditorView(draft: draft) }

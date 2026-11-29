@@ -22,6 +22,7 @@ struct HeartRateSettingsView: View {
                 }
             }
             maxSection
+            if maxSource == .workouts { peaksSection }
             restingSection
             zonesSection
         }
@@ -57,6 +58,36 @@ struct HeartRateSettingsView: View {
         }
     }
 
+    /// The highest held peaks of the last two years in this phase; the one the estimate takes is marked.
+    private var peaksSection: some View {
+        let config = model.settings.metrics.medication.config
+        let today = model.today
+        let window = today.adding(days: -config.maxHeartRate.windowDays + 1)...today
+        let peaks = model.workoutPeaks.filter { hr.segment.contains($0.day) && window.contains($0.day) }.sorted { $0.bpm > $1.bpm }
+        let rank = config.maxHeartRate.rank(of: peaks.count)
+        return Section {
+            if peaks.isEmpty {
+                Text("Noch kein Training mit Spitze.").foregroundStyle(.secondary)
+            }
+            ForEach(Array(peaks.prefix(max(5, rank)).enumerated()), id: \.offset) { index, peak in
+                LabeledContent {
+                    Text("\(Int(peak.bpm.rounded())) bpm").monospacedDigit().fontWeight(index + 1 == rank && peaks.count >= minimumWorkouts ? .semibold : .regular)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(Format.date(peak.day, year: true))
+                        if index + 1 == rank && peaks.count >= minimumWorkouts {
+                            Text("zählt").font(.caption2.weight(.semibold)).foregroundStyle(Color.brand)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Spitzen")
+        } footer: {
+            Text("Eine Spitze ist der höchste Puls, den ein Training \(Int(config.maxHeartRate.holdSeconds)) Sekunden gehalten hat, nur aus Quellen, die mindestens alle \(Int(config.maxHeartRate.fineSpacing)) Sekunden messen.\(peaks.count >= minimumWorkouts ? " Es zählt die \(rank). höchste der letzten zwei Jahre, damit einzelne Messfehler den Wert nicht heben." : "")")
+        }
+    }
+
     private func title(_ source: MaxHeartRateSource) -> String {
         switch source {
         case .formula: "Formel"
@@ -71,10 +102,10 @@ struct HeartRateSettingsView: View {
         case .formula:
             return phase?.isBetaBlocker == true ? "Unter Betablocker meist zu hoch" : "208 − 0,7 × Alter"
         case .workouts:
-            if hr.workoutMaxHeartRate != nil { return "Höchste Minutenwerte aus \(hr.workoutCount) Workouts\(since)" }
+            if hr.workoutMaxHeartRate != nil { return "Gehaltene Spitzen aus \(hr.workoutCount) Trainings\(since)" }
             let interim = hr.interimMaxHeartRate
             let bridge = if case .previousPhase = interim.origin { "\(Int(interim.value)) bpm aus der letzten Phase" } else { "Formel" }
-            return "Erst \(hr.workoutCount) von \(minimumWorkouts) Workouts\(since) – bis dahin \(bridge)"
+            return "Erst \(hr.workoutCount) von \(minimumWorkouts) Trainings mit Spitze\(since) – bis dahin \(bridge)"
         case .manual:
             return phase == nil ? "Etwa aus einem Leistungstest" : "Etwa aus einem Belastungs-EKG unter Medikation"
         }
