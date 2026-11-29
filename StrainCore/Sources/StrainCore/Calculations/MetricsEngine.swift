@@ -4,8 +4,6 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
     public var profile = UserProfile()
     public var workoutPriority = SourcePriority.defaultWorkouts
     public var nightlyPriority = SourcePriority.defaultNightly
-    public var referenceTRIMP = 250.0
-    public var referenceStrain = 18.0
     public var trimp = TRIMPConfig()
     public var recovery = RecoveryConfig()
     public var load = TrainingLoadConfig()
@@ -14,7 +12,7 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case profile, workoutPriority, nightlyPriority, referenceTRIMP, referenceStrain, trimp, recovery, load, medication
+        case profile, workoutPriority, nightlyPriority, trimp, recovery, load, medication
     }
 
     /// Settings saved by older versions lack newer fields; those get their defaults.
@@ -24,15 +22,11 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
         profile = try container.decodeIfPresent(UserProfile.self, forKey: .profile) ?? defaults.profile
         workoutPriority = try container.decodeIfPresent(SourcePriority.self, forKey: .workoutPriority) ?? defaults.workoutPriority
         nightlyPriority = try container.decodeIfPresent(SourcePriority.self, forKey: .nightlyPriority) ?? defaults.nightlyPriority
-        referenceTRIMP = try container.decodeIfPresent(Double.self, forKey: .referenceTRIMP) ?? defaults.referenceTRIMP
-        referenceStrain = try container.decodeIfPresent(Double.self, forKey: .referenceStrain) ?? defaults.referenceStrain
         trimp = try container.decodeIfPresent(TRIMPConfig.self, forKey: .trimp) ?? defaults.trimp
         recovery = try container.decodeIfPresent(RecoveryConfig.self, forKey: .recovery) ?? defaults.recovery
         load = try container.decodeIfPresent(TrainingLoadConfig.self, forKey: .load) ?? defaults.load
         medication = try container.decodeIfPresent(MedicationSettings.self, forKey: .medication) ?? defaults.medication
     }
-
-    public var scale: StrainScale { StrainScale(referenceTRIMP: referenceTRIMP, referenceStrain: referenceStrain) }
 }
 
 public struct WorkoutSummary: Identifiable, Hashable, Sendable {
@@ -139,9 +133,10 @@ public struct MetricsEngine: Sendable {
     /// Days of nights a dashboard needs: the baseline of the oldest day of the HRV status chart.
     public var nightHistoryDays: Int { settings.recovery.baselineDays + readinessConfig.hrvStatusHistoryDays + 1 }
 
-    /// Strain per day from cached loads (the scale is part of the settings).
+    /// Strain per day from cached loads.
     public func strains(_ loads: [DailyLoad]) -> [LocalDate: Double] {
-        Dictionary(loads.map { ($0.day, settings.scale.strain(fromTRIMP: $0.trimp)) }, uniquingKeysWith: { _, last in last })
+        let scale = StrainScale()
+        return Dictionary(loads.map { ($0.day, scale.strain(fromTRIMP: $0.trimp)) }, uniquingKeysWith: { _, last in last })
     }
 
     public func sleepNeeds(nights: [ResolvedNight], strains: [LocalDate: Double], naps: [LocalDate: Double] = [:]) -> SleepNeedCalculator {
@@ -377,6 +372,6 @@ public struct MetricsEngine: Sendable {
     }
 
     private func strainCalculator(_ bounds: HeartRateBounds) -> StrainCalculator {
-        StrainCalculator(bounds: bounds, sex: settings.profile.sex, scale: settings.scale, config: settings.trimp)
+        StrainCalculator(bounds: bounds, sex: settings.profile.sex, config: settings.trimp)
     }
 }

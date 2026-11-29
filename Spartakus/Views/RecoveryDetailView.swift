@@ -32,7 +32,7 @@ struct RecoveryDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .onPage()
-        .navigationTitle("Recovery")
+        .navigationTitle("Tagesform")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -125,7 +125,7 @@ struct RecoveryDetailView: View {
         }
     }
 
-    /// Recovery per night as bars in its zone colours, so a bad night stands out without reading; the readings
+    /// Tagesform per night as bars in its zone colours, so a bad night stands out without reading; the readings
     /// behind it in a table underneath.
     private func history(_ dashboard: Dashboard) -> some View {
         let nights = dashboard.recentNights.sorted { $0.day < $1.day }
@@ -134,7 +134,7 @@ struct RecoveryDetailView: View {
             Chart {
                 ForEach(nights, id: \.day) { entry in
                     if let score = entry.recovery.score {
-                        BarMark(x: .value("Nacht", Format.weekday(entry.day, abbreviated: true)), y: .value("Recovery", score.value), width: .ratio(0.55))
+                        BarMark(x: .value("Nacht", Format.weekday(entry.day, abbreviated: true)), y: .value("Tagesform", score.value), width: .ratio(0.55))
                             .foregroundStyle(Color.recovery(score.zone))
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
                             .annotation(position: .top, spacing: 3) {
@@ -149,7 +149,7 @@ struct RecoveryDetailView: View {
             .chartYAxis(.hidden)
             .frame(height: 132)
             .accessibilityElement()
-            .accessibilityLabel("Recovery der letzten 7 Nächte")
+            .accessibilityLabel("Tagesform der letzten 7 Nächte")
             .accessibilityValue(nights.map { entry in
                 "\(Format.weekday(entry.day)) \(entry.recovery.score.map { "\(Int($0.value.rounded()))" } ?? "keine")"
             }.joined(separator: ", "))

@@ -172,10 +172,10 @@ public enum AutoTag: String, Codable, Sendable, CaseIterable, Hashable {
 }
 
 public struct AutoTagConfig: Sendable, Hashable {
-    public var highStrain = 14.0
+    public var highStrain = 65.0
     /// A workout ending less than this before sleep start is late.
     public var lateWorkoutHours = 3.0
-    public var restDayMaximumStrain = 6.0
+    public var restDayMaximumStrain = 30.0
     public var longWorkoutMinutes = 90.0
     /// Sleep start at least this much after the usual time.
     public var lateBedtimeMinutes = 45.0

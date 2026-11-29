@@ -3,7 +3,7 @@ import Foundation
 public struct OuraOAuthConfig: Codable, Sendable, Hashable {
     public static let authorizeURL = URL(string: "https://cloud.ouraring.com/oauth/authorize")!
     public static let tokenURL = URL(string: "https://api.ouraring.com/oauth/token")!
-    public static let callbackScheme = "strain"
+    public static let callbackScheme = "spartakus"
 
     public var clientID: String
     /// When set, the code flow with PKCE and refresh tokens is used; otherwise the client-side flow (30-day token, no refresh).
@@ -11,7 +11,7 @@ public struct OuraOAuthConfig: Codable, Sendable, Hashable {
     public var redirectURI: String
     public var scopes: [String]
 
-    public init(clientID: String, clientSecret: String? = nil, redirectURI: String = "strain://oauth/oura",
+    public init(clientID: String, clientSecret: String? = nil, redirectURI: String = "spartakus://oauth/oura",
                 scopes: [String] = ["daily", "heartrate", "workout", "spo2Daily"]) {
         self.clientID = clientID
         self.clientSecret = clientSecret

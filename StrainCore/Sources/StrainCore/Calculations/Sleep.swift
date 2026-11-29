@@ -4,7 +4,7 @@ import Foundation
 /// deliberately not persisted, so a changed default reaches every device.
 public struct SleepConfig: Sendable, Hashable {
     /// Extra sleep per strain point of the day before the night, in minutes.
-    public var strainMinutesPerPoint = 0.85
+    public var strainMinutesPerPoint = 0.18
     /// Share of the debt before a night that the need of that night pays back.
     public var debtPaybackFraction = 0.2
     /// At most this much payback per night: a big debt is paid back over several nights, not in one

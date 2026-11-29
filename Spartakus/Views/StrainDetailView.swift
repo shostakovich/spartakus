@@ -5,7 +5,7 @@ struct StrainRoute: Hashable {
     let day: LocalDate
 }
 
-/// Behind the Strain ring: the day against its target, the trainings that made it, and the way to the training load.
+/// Behind the Beanspruchung ring: the day against its target, the trainings that made it, and the way to the training load.
 struct StrainDetailView: View {
     @Environment(AppModel.self) private var model
 
@@ -17,7 +17,7 @@ struct StrainDetailView: View {
                         StrainTargetCard(dashboard: dashboard, target: target, strain: strain.strain)
                     } else {
                         ContentUnavailableView("Kein Tagespuls", systemImage: "heart.slash",
-                                               description: Text("Für diesen Tag fehlt die Herzfrequenz, aus der Strain entsteht."))
+                                               description: Text("Für diesen Tag fehlt die Herzfrequenz, aus der die Beanspruchung entsteht."))
                     }
                     if !dashboard.workouts.isEmpty {
                         Text(dashboard.workouts.count == 1 ? "Training" : "Trainings").font(.headline).padding(.top, 4)
@@ -33,7 +33,7 @@ struct StrainDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .onPage()
-        .navigationTitle("Strain")
+        .navigationTitle("Beanspruchung")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif

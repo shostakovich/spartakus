@@ -68,7 +68,7 @@ struct JournalTests {
         let tagger = AutoTagger()
         let sleep = Fixtures.date("2026-11-25T23:40:00Z")
         let run = workout(.running, "2026-11-25T20:00:00Z", minutes: 100)   // ends 21:40, 2 h before sleep
-        let facts = DayFacts(day: d(-1), strain: 14.2, workouts: [run, workout(.strength, "2026-11-25T07:10:00Z", minutes: 35)],
+        let facts = DayFacts(day: d(-1), strain: 65, workouts: [run, workout(.strength, "2026-11-25T07:10:00Z", minutes: 35)],
                              mindfulMinutes: 12, nextSleepStart: sleep, bedtimeDeltaMinutes: 50)
 
         let tags = Set(tagger.matches(facts).map(\.tag))
@@ -77,9 +77,9 @@ struct JournalTests {
         let late = tagger.matches(facts).first { $0.tag == .lateWorkout }
         #expect(late?.evidence == .lateWorkout(category: .running, end: run.end, hoursBeforeSleep: 2))
 
-        let quiet = DayFacts(day: d(-2), strain: 5.9, workouts: [], mindfulMinutes: 0, nextSleepStart: sleep, bedtimeDeltaMinutes: 44)
+        let quiet = DayFacts(day: d(-2), strain: 29.9, workouts: [], mindfulMinutes: 0, nextSleepStart: sleep, bedtimeDeltaMinutes: 44)
         #expect(tagger.matches(quiet).map(\.tag) == [.restDay])
-        let yoga = DayFacts(day: d(-3), strain: 13.99, workouts: [workout(.mobility, "2026-11-23T18:00:00Z", minutes: 89)])
+        let yoga = DayFacts(day: d(-3), strain: 64.9, workouts: [workout(.mobility, "2026-11-23T18:00:00Z", minutes: 89)])
         #expect(tagger.matches(yoga).map(\.tag) == [.yoga])
     }
 

@@ -7,7 +7,7 @@ struct TrainingLoadView: View {
     @State private var range = 42
 
     private var points: [TrainingLoadPoint] { Array(model.loadSeries.suffix(range)) }
-    private var scale: StrainScale { model.settings.metrics.scale }
+    private let scale = StrainScale()
 
     var body: some View {
         ScrollView {
@@ -39,11 +39,11 @@ struct TrainingLoadView: View {
 
     private var chart: some View {
         Panel(spacing: 8) {
-            PanelHeader(title: "Tages-Strain, Fitness und Ermüdung", detail: nil)
+            PanelHeader(title: "Tagesbeanspruchung, Fitness und Ermüdung", detail: nil)
             Chart {
                 ForEach(points, id: \.day) { point in
                     BarMark(x: .value("Tag", point.day.startDate(in: .current), unit: .day),
-                            y: .value("Strain", model.dailyStrain[point.day] ?? scale.strain(fromTRIMP: point.trimp)))
+                            y: .value("Beanspruchung", model.dailyStrain[point.day] ?? scale.strain(fromTRIMP: point.trimp)))
                         .foregroundStyle(Color.strain.opacity(0.45))
                 }
                 ForEach(points, id: \.day) { point in
@@ -60,12 +60,12 @@ struct TrainingLoadView: View {
                 }
             }
             .chartForegroundStyleScale(["Fitness": Color.reading, "Ermüdung": Color.secondary])
-            .chartYScale(domain: 0...21)
+            .chartYScale(domain: 0...StrainScale.maximum)
             .frame(height: 240)
             .accessibilityElement()
-            .accessibilityLabel("Tages-Strain als Balken, Fitness und Ermüdung als Linien, alles in Strain")
+            .accessibilityLabel("Tagesbeanspruchung als Balken, Fitness und Ermüdung als Linien, alles in Beanspruchung")
             .accessibilityValue(points.last.map { "zuletzt Fitness \(strain($0.ctl)), Ermüdung \(strain($0.atl))" } ?? "")
-            Text("Fitness und Ermüdung in Strain: so viel, wie ein üblicher Tag der letzten 6 Wochen bzw. 7 Tage war.")
+            Text("Fitness und Ermüdung in Beanspruchung: so viel, wie ein üblicher Tag der letzten 6 Wochen bzw. 7 Tage war.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -74,12 +74,11 @@ struct TrainingLoadView: View {
     private func strain(_ trimp: Double) -> String { Format.strain(scale.strain(fromTRIMP: trimp)) }
 
     private func loadCards(_ point: TrainingLoadPoint) -> some View {
-        let form = scale.strain(fromTRIMP: point.ctl) - scale.strain(fromTRIMP: point.atl)
+        let shape = LoadShape(point)
         return TileGrid {
-            MetricTile(title: "Fitness", value: strain(point.ctl), detail: "üblicher Tag, 6 Wochen", dot: .reading)
-            MetricTile(title: "Ermüdung", value: strain(point.atl), detail: "üblicher Tag, 7 Tage", dot: .secondary)
-            MetricTile(title: "Form", value: Format.minus(Format.signed(form)),
-                       detail: "\(form >= 0 ? "erholt" : "ermüdet") · Fitness − Ermüdung")
+            MetricTile(title: "Fitness", value: Format.strain(shape.fitness), detail: "üblicher Tag, 6 Wochen", dot: .reading)
+            MetricTile(title: "Ermüdung", value: Format.strain(shape.fatigue), detail: "üblicher Tag, 7 Tage", dot: .secondary)
+            MetricTile(title: "Form", value: shape.formText, detail: "\(shape.form >= 0 ? "erholt" : "ermüdet") · Fitness − Ermüdung")
         }
     }
 
@@ -127,6 +126,21 @@ struct TrainingLoadView: View {
             Text("Deine übliche Woche plus \(more) %, abgeleitet aus deiner Fitness.").font(.caption).foregroundStyle(.secondary)
         }
     }
+}
+
+/// Fitness and fatigue of a load point in Beanspruchung, and the form as the difference of the two shown numbers.
+struct LoadShape {
+    let fitness: Double
+    let fatigue: Double
+
+    init(_ point: TrainingLoadPoint) {
+        let scale = StrainScale()
+        fitness = scale.strain(fromTRIMP: point.ctl)
+        fatigue = scale.strain(fromTRIMP: point.atl)
+    }
+
+    var form: Double { fitness.rounded(.down) - fatigue.rounded(.down) }
+    var formText: String { Format.minus(Format.signed(form, digits: 0)) }
 }
 
 /// Progress as the app's striped band; past the end it stays full.

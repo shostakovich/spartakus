@@ -177,7 +177,7 @@ struct OuraAuthenticatorTests {
     @Test func clientSideFlowStoresTokenFromFragment() async throws {
         let store = MockTokenStore()
         let web = MockWebAuthenticator { url in
-            URL(string: "strain://oauth/oura#access_token=abc&token_type=bearer&expires_in=2592000&state=\(Self.state(in: url))")!
+            URL(string: "spartakus://oauth/oura#access_token=abc&token_type=bearer&expires_in=2592000&state=\(Self.state(in: url))")!
         }
         let auth = authenticator(store: store, web: web)
 
@@ -185,14 +185,14 @@ struct OuraAuthenticatorTests {
 
         let query = try #require(web.requestedURL.current?.query)
         #expect(query.contains("response_type=token"))
-        #expect(query.contains("redirect_uri=strain://oauth/oura"))
+        #expect(query.contains("redirect_uri=spartakus://oauth/oura"))
         #expect(!query.contains("code_challenge"))
         #expect(store.token.current == OuraToken(accessToken: "abc", refreshToken: nil, expiresAt: now.addingTimeInterval(2_592_000)))
         #expect(try await auth.accessToken() == "abc")
     }
 
     @Test func rejectsStateMismatch() async {
-        let web = MockWebAuthenticator { _ in URL(string: "strain://oauth/oura#access_token=abc&state=evil")! }
+        let web = MockWebAuthenticator { _ in URL(string: "spartakus://oauth/oura#access_token=abc&state=evil")! }
 
         await #expect(throws: OuraAuthError.stateMismatch) {
             try await authenticator(store: MockTokenStore(), web: web).connect()
@@ -200,7 +200,7 @@ struct OuraAuthenticatorTests {
     }
 
     @Test func surfacesDeniedAuthorization() async {
-        let web = MockWebAuthenticator { _ in URL(string: "strain://oauth/oura?error=access_denied")! }
+        let web = MockWebAuthenticator { _ in URL(string: "spartakus://oauth/oura?error=access_denied")! }
 
         await #expect(throws: OuraAuthError.authorizationDenied("access_denied")) {
             try await authenticator(store: MockTokenStore(), web: web).connect()
@@ -209,7 +209,7 @@ struct OuraAuthenticatorTests {
 
     @Test func codeFlowUsesPKCEAndExchangesCode() async throws {
         let store = MockTokenStore()
-        let web = MockWebAuthenticator { url in URL(string: "strain://oauth/oura?code=xyz&state=\(Self.state(in: url))")! }
+        let web = MockWebAuthenticator { url in URL(string: "spartakus://oauth/oura?code=xyz&state=\(Self.state(in: url))")! }
         let http = MockHTTPClient { _ in (200, #"{"access_token":"a1","refresh_token":"r1","expires_in":86400,"token_type":"bearer"}"#) }
 
         try await authenticator(secret: "s3cret", store: store, web: web, http: http).connect()

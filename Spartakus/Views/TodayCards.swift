@@ -31,8 +31,10 @@ struct TodayRings: View {
     private func titled(_ title: String, @ViewBuilder ring: () -> some View) -> some View {
         VStack(spacing: 8) {
             ring()
+            // The rings keep their size, so "Beanspruchung" has a third of the width at every text size.
             Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            if title == "Recovery", dashboard.phase?.isBetaBlocker == true {
+                .lineLimit(1).minimumScaleFactor(0.8).dynamicTypeSize(...DynamicTypeSize.xLarge)
+            if title == "Tagesform", dashboard.phase?.isBetaBlocker == true {
                 PhaseLabel(text: "Betablocker").lineLimit(1).fixedSize().dynamicTypeSize(...DynamicTypeSize.xxLarge).padding(.top, -4)
             }
         }
@@ -44,14 +46,14 @@ struct TodayRings: View {
     }
 
     private var recovery: some View {
-        titled("Recovery") { RecoveryRing(recovery: dashboard.recovery, reserved: reserved, size: size) }
+        titled("Tagesform") { RecoveryRing(recovery: dashboard.recovery, reserved: reserved, size: size) }
             .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private var strain: some View {
         if let strain = dashboard.strain, let range = dashboard.target?.range {
-            titled("Strain") {
+            titled("Beanspruchung") {
                 MetricRing(progress: strain.strain / StrainScale.maximum, color: .strain, track: Color.strain.opacity(0.18),
                            size: size, target: (range.lowerBound / StrainScale.maximum)...(range.upperBound / StrainScale.maximum)) {
                     number(Format.strain(strain.strain), caption: "Ziel \(Int(range.lowerBound))–\(Int(range.upperBound))")
@@ -59,7 +61,7 @@ struct TodayRings: View {
             }
             .accessibilityElement(children: .combine)
         } else {
-            titled("Strain") {
+            titled("Beanspruchung") {
                 MetricRing(progress: 0, color: .gray, track: .gray.opacity(0.2), size: size) { number("–", caption: "Kein Tagespuls") }
             }
             .accessibilityElement(children: .combine)
@@ -100,7 +102,7 @@ struct RingNumber: View {
     }
 }
 
-/// The recovery ring of Heute and of the Recovery page.
+/// The recovery ring of Heute and of the Tagesform page.
 struct RecoveryRing: View {
     let recovery: RecoveryResult
     /// Dimmed while a resting heart rate jump is unexplained.
@@ -302,7 +304,7 @@ struct NeedLegend: View {
     var body: some View {
         FlowLayout(spacing: 14, lineSpacing: 4) {
             LegendDot(color: .sleep, text: "Basis \(Format.hm(need.baseHours))")
-            LegendDot(color: .strain, text: "Strain \(Format.signedHM(need.strainHours))")
+            LegendDot(color: .strain, text: "Beanspruchung \(Format.signedHM(need.strainHours))")
             LegendDot(color: .harm, text: "Schuld \(Format.signedHM(need.paybackHours))")
         }
         .font(.footnote)
@@ -324,7 +326,7 @@ struct StrainTargetCard: View {
         let range = target.range
         Panel {
             HStack(alignment: .firstTextBaseline) {
-                Text("Ziel-Strain").font(.headline)
+                Text("Ziel-Beanspruchung").font(.headline)
                 Spacer()
                 Text(rangeText(range))
                     .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -332,11 +334,11 @@ struct StrainTargetCard: View {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(Format.strain(strain)).heroNumber(34)
-                    status(strain: strain, range: range).fixedSize()
+                    status.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Format.strain(strain)).heroNumber(34)
-                    status(strain: strain, range: range)
+                    status
                 }
             }
             bar(strain: strain, range: range)
@@ -357,13 +359,9 @@ struct StrainTargetCard: View {
         }
     }
 
-    /// "14–18" as in the ring; a decimal only where the bound has one.
+    /// "65–85" as in the ring.
     private func rangeText(_ range: ClosedRange<Double>) -> String {
-        "\(bound(range.lowerBound))–\(bound(range.upperBound))"
-    }
-
-    private func bound(_ value: Double) -> String {
-        value.rounded() == value ? "\(Int(value))" : Format.strain(value)
+        "\(Format.strain(range.lowerBound))–\(Format.strain(range.upperBound))"
     }
 
     private var suggestion: String {
@@ -374,14 +372,15 @@ struct StrainTargetCard: View {
     }
 
     @ViewBuilder
-    private func status(strain: Double, range: ClosedRange<Double>) -> some View {
+    private var status: some View {
+        let missing = target.range.lowerBound - strain
         Group {
-            if strain < range.lowerBound {
-                Text("Noch ") + Text(Format.strain(range.lowerBound - strain)).foregroundStyle(Color.strainText).fontDesign(.rounded) + Text(" bis zum Zielbereich")
-            } else if strain <= range.upperBound {
-                Text("Im Zielbereich")
-            } else {
+            if missing > 0 {
+                Text("Noch ") + Text(Format.strain(missing.rounded(.up))).foregroundStyle(Color.strainText).fontDesign(.rounded) + Text(" bis zum Zielbereich")
+            } else if target.isExceeded(by: strain) {
                 Text("Über dem Zielbereich")
+            } else {
+                Text("Im Zielbereich")
             }
         }
         .font(.title3.weight(.semibold))
@@ -427,7 +426,7 @@ struct StrainTargetCard: View {
             .frame(height: scaleHeight)
         }
         .accessibilityElement()
-        .accessibilityLabel("Strain \(Format.strain(strain)), Zielbereich \(rangeText(range))")
+        .accessibilityLabel("Beanspruchung \(Format.strain(strain)), Zielbereich \(rangeText(range))")
     }
 
     private func label(_ text: String, at fraction: Double, width: CGFloat, color: Color = .secondary, align: HorizontalAlignment = .center) -> some View {
@@ -675,7 +674,7 @@ struct WorkoutRow: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 0) {
                 Text(Format.strain(summary.strain.strain)).font(.title3.bold()).fontDesign(.rounded).monospacedDigit()
-                Text("Strain").font(.caption).foregroundStyle(.secondary)
+                Text("Beanspruchung").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 14)

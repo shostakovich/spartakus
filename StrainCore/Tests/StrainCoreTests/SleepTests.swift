@@ -34,18 +34,18 @@ struct SleepTests {
     // MARK: Need and debt
 
     @Test func needIsBasePlusStrainOfTheDayBeforePlusFifthOfTheDebt() {
-        // One night 40 min short of a 7:45 h base, then strain 14.2 on the day before the night in question.
+        // One night 40 min short of a 7:45 h base, then strain 68 on the day before the night in question.
         let nights = resolved([slept(-1, 465 - 40)])
-        let calculator = SleepNeedCalculator(baseHours: 7.75, nights: nights, strains: [d(-1): 14.2])
+        let calculator = SleepNeedCalculator(baseHours: 7.75, nights: nights, strains: [d(-1): 68])
 
         let need = calculator.need(for: d(0))
 
         #expect(need.baseHours == 7.75)
-        #expect(abs(need.strainHours * 60 - 14.2 * 0.85) < 1e-9)
+        #expect(abs(need.strainHours * 60 - 68 * 0.18) < 1e-9)
         #expect(abs(need.debtBeforeHours * 60 - 40) < 1e-9)
         #expect(abs(need.paybackHours * 60 - 8) < 1e-9)
-        #expect(abs(need.totalHours - (7.75 + 14.2 * 0.85 / 60 + 8.0 / 60)) < 1e-9)
-        #expect(need.previousDayStrain == 14.2)
+        #expect(abs(need.totalHours - (7.75 + 68 * 0.18 / 60 + 8.0 / 60)) < 1e-9)
+        #expect(need.previousDayStrain == 68)
     }
 
     @Test func debtIsARunningSumFlooredAtZeroOverFourteenNights() {
@@ -99,7 +99,7 @@ struct SleepTests {
         let history = (-14 ... 0).map { night($0, start: 690, end: 1091) }
         let nights = resolved(history)
         let engine = MetricsEngine(settings: MetricsSettings(), timeZone: utc)
-        let needs = engine.sleepNeeds(nights: nights, strains: [day: 16.7])
+        let needs = engine.sleepNeeds(nights: nights, strains: [day: 80])
         let plan = try #require(BedtimeAdvisor(timeZone: utc).plan(for: d(1), need: needs.need(for: d(1)), nights: nights))
 
         #expect(plan.need.totalHours < 9.1)
@@ -124,10 +124,10 @@ struct SleepTests {
         let engine = MetricsEngine(settings: MetricsSettings(), timeZone: utc)
 
         let rested = try #require(engine.recovery(for: day, nights: nights).score)
-        let strained = try #require(engine.recovery(for: day, nights: nights, strains: [d(-1): 18]).score)
+        let strained = try #require(engine.recovery(for: day, nights: nights, strains: [d(-1): 86]).score)
 
         #expect(rested.sleepNeedHours == 8)
-        #expect(abs(strained.sleepNeedHours - (8 + 18 * 0.85 / 60)) < 1e-9)
+        #expect(abs(strained.sleepNeedHours - (8 + 86 * 0.18 / 60)) < 1e-9)
         #expect(abs(strained.sleepDeltaHours - (8 - strained.sleepNeedHours)) < 1e-9)
         #expect(strained.value < rested.value)
     }
@@ -166,7 +166,7 @@ struct SleepTests {
             return night(offset, start: 690, end: end, asleepMinutes: end - 690 - 20, inBedMinutes: end - 690)
         }
         let advisor = BedtimeAdvisor(timeZone: utc)
-        let need = SleepNeed(night: d(1), baseHours: 7.75, strainHours: 5.0 / 60, paybackHours: 21.0 / 60, debtBeforeHours: 1.75, previousDayStrain: 6.4)
+        let need = SleepNeed(night: d(1), baseHours: 7.75, strainHours: 5.0 / 60, paybackHours: 21.0 / 60, debtBeforeHours: 1.75, previousDayStrain: 30)
 
         // Friday morning: a workday.
         let plan = try #require(advisor.plan(for: d(1), need: need, nights: resolved(history)))

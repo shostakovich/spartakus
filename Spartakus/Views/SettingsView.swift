@@ -22,8 +22,8 @@ struct SettingsView: View {
                 Text("Ich")
             } footer: {
                 Text(settings.metrics.medication.phases.isEmpty
-                     ? "Daraus rechnet Spartakus Zonen, Strain und Recovery."
-                     : "Daraus rechnet Spartakus Zonen, Strain und Recovery. Herzfrequenz-Werte gelten jeweils für die aktuelle Medikationsphase.")
+                     ? "Daraus rechnet Spartakus Zonen, Beanspruchung und Tagesform."
+                     : "Daraus rechnet Spartakus Zonen, Beanspruchung und Tagesform. Herzfrequenz-Werte gelten jeweils für die aktuelle Medikationsphase.")
             }
 
             Section {
@@ -122,7 +122,7 @@ struct ProfileSettingsView: View {
                 }
                 Stepper("Schlafbedarf: \(model.settings.metrics.profile.sleepNeedHours.formatted()) h", value: profile.sleepNeedHours, in: 5...11, step: 0.25)
             } footer: {
-                Text("Das Alter bestimmt die Formel-Max-HF (208 − 0,7 × Alter), der Schlafbedarf den Schlaf-Anteil der Recovery.")
+                Text("Das Alter bestimmt die Formel-Max-HF (208 − 0,7 × Alter), der Schlafbedarf den Schlaf-Anteil der Tagesform.")
             }
         }
         .formStyle(.grouped)
@@ -183,7 +183,7 @@ struct OuraSettingsView: View {
                         .disabled(model.settings.ouraClientID.isEmpty)
                 }
             } footer: {
-                Text("Redirect-URI der Oura-App: strain://oauth/oura. Ohne Client-Secret wird der Client-Flow genutzt (Token 30 Tage gültig, danach neu verbinden). Mit Secret: Code-Flow mit PKCE und automatischer Erneuerung. Wer vor dem Blutsauerstoff verbunden hat, verbindet einmal neu, damit Oura SpO₂ freigibt.")
+                Text("Redirect-URI der Oura-App: spartakus://oauth/oura. Ohne Client-Secret wird der Client-Flow genutzt (Token 30 Tage gültig, danach neu verbinden). Mit Secret: Code-Flow mit PKCE und automatischer Erneuerung. Wer vor dem Blutsauerstoff verbunden hat, verbindet einmal neu, damit Oura SpO₂ freigibt.")
             }
         }
         .formStyle(.grouped)

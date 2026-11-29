@@ -158,7 +158,8 @@ extension ACWRBand {
 }
 
 enum Format {
-    static func strain(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) }
+    /// Rounded down, so a shown number never names a level the day has not reached.
+    static func strain(_ value: Double) -> String { Int(value.rounded(.down)).formatted() }
 
     static func duration(_ seconds: TimeInterval) -> String {
         let minutes = Int((seconds / 60).rounded())

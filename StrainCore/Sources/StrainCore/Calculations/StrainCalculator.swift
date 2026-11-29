@@ -1,16 +1,12 @@
 import Foundation
 
 public struct StrainScale: Codable, Sendable, Hashable {
-    public static let maximum = 21.0
+    public static let maximum = 100.0
     public var k: Double
 
-    public init(k: Double) {
+    /// By default a TRIMP of 250 gives 6/7 of the maximum.
+    public init(k: Double = 250 / log(7)) {
         self.k = k
-    }
-
-    /// Chooses `k` so that `referenceTRIMP` maps to `referenceStrain`.
-    public init(referenceTRIMP: Double = 250, referenceStrain: Double = 18) {
-        k = referenceTRIMP / -log(1 - referenceStrain / Self.maximum)
     }
 
     public func strain(fromTRIMP trimp: Double) -> Double {
@@ -18,7 +14,7 @@ public struct StrainScale: Codable, Sendable, Hashable {
     }
 
     public func trimp(forStrain strain: Double) -> Double {
-        let clamped = min(max(0, strain), Self.maximum - 0.01)
+        let clamped = min(max(0, strain), Self.maximum - 0.05)
         return -k * log(1 - clamped / Self.maximum)
     }
 }

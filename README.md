@@ -1,8 +1,8 @@
 # Spartakus
 
-A personal iOS / iPadOS / macOS app that turns Oura Ring and Apple Health data into a WHOOP-style view of
-**Strain**, **Recovery** and **training load**. SwiftUI, Swift 6, SQLite through GRDB (the only third-party
-dependency), iOS 18+ / macOS 15+. UI labels are German.
+A personal iOS / iPadOS / macOS app that turns Oura Ring and Apple Health data into **Beanspruchung** (`strain` in
+the code), **Tagesform** (`recovery`) and **training load**. SwiftUI, Swift 6, SQLite through GRDB (the only
+third-party dependency), iOS 18+ / macOS 15+. UI labels are German.
 
 ```
 Spartakus.xcodeproj      app project (one multiplatform target)
@@ -89,7 +89,7 @@ can reach the real data or other devices. An unsigned build runs too.
 Personal access tokens are gone, so the app uses OAuth2.
 
 1. Go to <https://cloud.ouraring.com/oauth/applications> and create an application.
-2. Redirect URI: `strain://oauth/oura` (must match exactly).
+2. Redirect URI: `spartakus://oauth/oura` (must match exactly).
 3. Scopes used: `daily`, `heartrate`, `workout`.
 4. In Spartakus → *Einstellungen* → *Oura*: enter the **Client-ID** and tap *Mit Oura verbinden*.
 
@@ -107,7 +107,7 @@ same refresh token, and stores the rotated token right away. Tokens are kept in 
 (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), never in UserDefaults.
 
 Notes: unapproved Oura applications are limited to 10 users, which is fine for personal use. Oura's docs do not
-say whether custom URL schemes are accepted as redirect URIs; if the portal rejects `strain://oauth/oura`,
+say whether custom URL schemes are accepted as redirect URIs; if the portal rejects `spartakus://oauth/oura`,
 tell me and we switch to a universal-link redirect. The v2 field names in `StrainCore/Sources/StrainCore/Oura/OuraModels.swift`
 follow the public v2 API; every field except the IDs and timestamps is optional, so missing fields don't break
 decoding.
@@ -321,21 +321,22 @@ full day pipeline (three copies of a ride produce the same strain as one).
 
 ## Scores
 
-All formulas are in `StrainCore/Sources/StrainCore/Calculations`, all parameters in `MetricsSettings`.
+All formulas are in `StrainCore/Sources/StrainCore/Calculations`, the parameters in `MetricsSettings` and the
+config structs next to each formula.
 
 **Heart-rate bounds.** Max HR = 208 − 0.7 × age, or manual, or from workouts (held peaks, see medication phases
 below; `DECISIONS.md`, 8). Resting HR = override, else the median nightly lowest HR of the last 30 nights. With
 medication phases both come from the phase the day lies in.
 
-**Strain (0–21).** Banister TRIMP per minute over the whole day:
+**Strain (Beanspruchung, 0–100).** Banister TRIMP per minute over the whole day:
 `TRIMP = Σ Δt[min] · HRr · a · e^(b · HRr)` with `HRr = (HR − rest) / (max − rest)`,
 a/b = 0.64/1.92 (male), 0.86/1.67 (female), averaged when unspecified. Minutes below 15 % HRR count zero so
 sitting and sleep don't accumulate. A sample holds until the next one, at most 10 min (sparse Oura data is
-5-minutely). Strain = `21 · (1 − e^(−TRIMP / k))`, k chosen so TRIMP 250 → 18 (k ≈ 128.5). Per-workout strain
-uses the same formula over the workout window. Days are local calendar days; workouts belong to the day they
+5-minutely). Strain = `100 · (1 − e^(−TRIMP / k))` with k = 250 / ln 7 ≈ 128.5, so TRIMP 250 → 86
+(`DECISIONS.md`, 11). The app shows it rounded down. Per-workout strain uses the same formula over the workout window. Days are local calendar days; workouts belong to the day they
 start in (in their own time zone if known).
 
-**Recovery (0–100).** A weighted mean of contributor scores, like Oura's readiness (`RecoveryCalculator`,
+**Recovery (Tagesform, 0–100).** A weighted mean of contributor scores, like Oura's readiness (`RecoveryCalculator`,
 constants in `ReadinessConfig`, not persisted; `DECISIONS.md`, 4). Baselines are the 60 nights before, same
 medication segment, robust (median and 1.4826 · MAD with a floor). Each contributor scores 0–100 with the levels
 Optimal ≥ 85, Gut ≥ 70, Mäßig ≥ 60, Achtung < 60:
@@ -367,7 +368,7 @@ personal band (±2 robust SD; temperature ±0.6 °C), like Apple's vitals. "Auff
 direction that hurts.
 
 **Sleep need and debt** (`Sleep.swift`, constants in `SleepConfig`, not persisted). Need of a night =
-`sleepNeedHours` + 0.85 min per strain point of the day before + ⅕ of the debt before the night, at most 45 min
+`sleepNeedHours` + 0.18 min per strain point of the day before + ⅕ of the debt before the night, at most 45 min
 (a big debt is paid back over several nights, not with an 11-hour night). Debt = running sum
 over the last 14 nights of (base + strain part − slept), floored at 0 after every night; nights without data add
 nothing. The payback is left out of the deficits on purpose, so sleeping the full need actually reduces the debt.
@@ -403,8 +404,8 @@ window; "spät" when it lies in the second half of the night. Cached per night w
 **Journal** (`Journal/`). Per day a set of manual tag ids and `confirmed` (saved). Default catalog: Alkohol,
 Spätes Essen, Bildschirm im Bett, Stress, Magnesium, Koffein spät, Spät gearbeitet, Sauna, Reise, Krank, Lesen im
 Bett, Viel Zucker, Massage, Schlafmaske, plus custom tags. Auto tags are derived from data, also for the past, and
-can be turned off per day: Hoher Strain (strain ≥ 14), Spätes Training (a workout ends < 3 h before the sleep start),
-Ruhetag (strain < 6, no workout), Krafttraining, Langes Training (≥ 90 min), Spät ins Bett (sleep start ≥ 45 min
+can be turned off per day: Hohe Beanspruchung (strain ≥ 65), Spätes Training (a workout ends < 3 h before the sleep start),
+Ruhetag (strain < 30, no workout), Krafttraining, Langes Training (≥ 90 min), Spät ins Bett (sleep start ≥ 45 min
 after the 14-night median), Yoga (mobility workouts), Meditation (mindful minutes > 0). Tags never change a
 baseline; medication phases stay a separate concept (`DECISIONS.md`, 2).
 
@@ -469,8 +470,8 @@ times for Berlin), with polar day and night; twilight doesn't count. A training 
 time zone (`TimeZoneReference`: a city for common zones, otherwise the standard offset's longitude). Watch samples
 reaching into a training count with their share inside it. Indoor trainings never count.
 
-**Target strain.** Recovery sets the base (green 14–18 push, yellow 10–14 hold, red 4–9 recover, calibrating
-8–12). ACWR adjusts it: high → recover (6–10, or 4–8 when red), caution → −2 and no push, low + green → +1.
+**Target strain.** Recovery sets the base (green 65–85 push, yellow 50–65 hold, red 20–45 recover, calibrating
+40–55). ACWR adjusts it: high → recover (30–50, or 20–40 when red), caution → −10 and no push, low + green → +5.
 The suggestion converts the TRIMP missing to the middle of the range into minutes at the middle of zone 2
 (zone 3 if that would exceed 2 h), e.g. "~45 min Zone 2". Zones are 50/60/70/80/90 % of max HR.
 

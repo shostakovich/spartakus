@@ -222,7 +222,7 @@ public struct ReadinessConfig: Sendable, Hashable {
     /// Over the mean minutes off the usual sleep start and wake time.
     public var sleepRegularity = ScoreCurve([(20, 100), (45, 85), (60, 75), (90, 60), (120, 45), (180, 25)])
     /// Over yesterday's strain − the usual strain.
-    public var previousDayActivity = ScoreCurve([(2, 100), (4, 90), (6, 78), (8, 65), (10, 52), (12, 40)])
+    public var previousDayActivity = ScoreCurve([(10, 100), (20, 90), (30, 78), (40, 65), (50, 52), (60, 40)])
     /// Over the ACWR of yesterday; same edges as `ACWRBand`.
     public var activityBalance = ScoreCurve([(0.5, 80), (0.8, 100), (1.3, 100), (1.5, 75), (2.0, 40), (2.5, 25)])
 

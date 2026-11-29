@@ -149,7 +149,7 @@ enum Narrative {
         }
     }
 
-    /// The contributor's own value, short: "43 bpm", "7:58 h", "1:00 h Schuld", "±22 min", "Strain 14,2".
+    /// The contributor's own value, short: "43 bpm", "7:58 h", "1:00 h Schuld", "±22 min", "Beanspruchung 68".
     static func contributorValue(_ score: RecoveryContributorScore) -> String {
         switch score.contributor {
         case .hrvBalance, .hrvLastNight: "\(Int(score.value.rounded())) ms"
@@ -160,7 +160,7 @@ enum Narrative {
         case .sleep: "\(Format.hm(score.value)) h"
         case .sleepBalance: score.value < 5.0 / 60 ? "keine Schuld" : "\(Format.hm(score.value)) h Schuld"
         case .sleepRegularity: "±\(Int(score.value.rounded())) min"
-        case .previousDayActivity: "Strain \(Format.strain(score.value))"
+        case .previousDayActivity: "Beanspruchung \(Format.strain(score.value))"
         case .activityBalance: "Verhältnis \(Format.number(score.value, digits: 2))"
         }
     }
@@ -291,7 +291,7 @@ enum Narrative {
 
     static func autoTagName(_ tag: AutoTag) -> String {
         switch tag {
-        case .highStrain: "Hoher Strain"
+        case .highStrain: "Hohe Beanspruchung"
         case .lateWorkout: "Spätes Training"
         case .restDay: "Ruhetag"
         case .strength: "Krafttraining"
@@ -304,10 +304,10 @@ enum Narrative {
 
     static func evidence(_ evidence: AutoTagEvidence) -> String {
         switch evidence {
-        case let .strain(strain): "Strain \(Format.strain(strain)) · ab 14"
+        case let .strain(strain): "Beanspruchung \(Format.strain(strain)) · ab \(Format.strain(AutoTagConfig().highStrain))"
         case let .lateWorkout(category, end, hours):
             "\(category.label) bis \(Format.clock(end)) · \(hours >= 1 ? "\(Int(hours.rounded())) h" : "\(Int((hours * 60).rounded())) min") vor dem Schlaf"
-        case let .restDay(strain): "Strain \(Format.strain(strain)) · kein Training"
+        case let .restDay(strain): "Beanspruchung \(Format.strain(strain)) · kein Training"
         case let .strength(minutes): "\(Int(minutes.rounded())) min"
         case let .longWorkout(category, minutes): "\(category.label) · \(Format.hoursOrMinutes(minutes / 60))"
         case let .lateBedtime(start, later): "Eingeschlafen \(Format.clock(start)) · \(Int(later.rounded())) min später als üblich"
@@ -331,7 +331,7 @@ enum Narrative {
 extension ImpactMetric {
     var label: String {
         switch self {
-        case .recovery: "Recovery"
+        case .recovery: "Tagesform"
         case .hrv: "HRV"
         case .restingHeartRate: "Ruhepuls"
         case .sleepDuration: "Schlaf"
@@ -368,10 +368,10 @@ extension ImpactMetric {
         }
     }
 
-    /// Sentence above the rows: "Recovery am Morgen danach, verglichen mit Tagen ohne:".
+    /// Sentence above the rows: "Tagesform am Morgen danach, verglichen mit Tagen ohne:".
     var comparisonTitle: String {
         switch self {
-        case .recovery: "Recovery am Morgen danach, verglichen mit Tagen ohne:"
+        case .recovery: "Tagesform am Morgen danach, verglichen mit Tagen ohne:"
         case .hrv: "HRV in der Nacht danach, verglichen mit Tagen ohne:"
         case .restingHeartRate: "Ruhepuls in der Nacht danach, verglichen mit Tagen ohne:"
         case .sleepDuration: "Schlafdauer in der Nacht danach, in Minuten:"

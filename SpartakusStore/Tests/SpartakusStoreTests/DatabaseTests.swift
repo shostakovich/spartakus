@@ -173,6 +173,23 @@ struct LocalStoreTests {
         #expect(!(try await store.journalInput()).workouts.isEmpty)
     }
 
+    @Test func daysAndTrainingsOfAnOlderVersionAskForANewPass() async throws {
+        let now = date("2026-11-28T11:30:00Z")
+        let demo = DemoData(now: now, timeZone: berlin)
+        let store = try LocalStore.inMemory(timeZone: berlin)
+        _ = try await store.apply(demo.batch, anchor: SyncAnchor(), importerID: "demo")
+        let days = Set(LocalDate.range(try #require(try await store.earliestDataDay()), through: LocalDate(now, in: berlin)))
+        _ = try await store.recomputeLoads(days: days, engine: MetricsEngine(settings: demo.settings, timeZone: berlin))
+        #expect(try await store.hasDerivedMetrics())
+
+        for table in ["daily_load", "training"] {
+            try await store.write { db in try db.execute(sql: "UPDATE \(table) SET version = version - 1 WHERE rowid = (SELECT MIN(rowid) FROM \(table))") }
+            #expect(try await store.hasDerivedMetrics() == false)
+            try await store.write { db in try db.execute(sql: "UPDATE \(table) SET version = version + 1 WHERE version < \(LocalStore.derivedVersion)") }
+            #expect(try await store.hasDerivedMetrics())
+        }
+    }
+
     @Test func dayPackagesFromTheStoreMatchThoseFromTheImportedRecords() async throws {
         let now = date("2026-11-28T11:30:00Z")
         let demo = DemoData(now: now, timeZone: berlin)

@@ -139,7 +139,7 @@ struct TodayView: View {
                 NavigationLink(value: SleepRoute(day: dashboard.day)) { BedtimeCard(plan: plan, isToday: dashboard.day == model.today) }
                     .buttonStyle(.plain)
             }
-            // The target lives behind the Strain ring. The day's trainings belong to its Strain: after training they are the news.
+            // The target lives behind the Beanspruchung ring. The day's trainings belong to it: after training they are the news.
             WorkoutRows(dashboard: dashboard)
             if let score = dashboard.recovery.score {
                 RecoveryContributorsCard(score: score, day: dashboard.day, compact: true)
@@ -194,7 +194,7 @@ struct TodayView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Zusammenhang der Woche").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                        (Text("\(Narrative.tagName(impact.tag, journal: model.journal)) · Recovery ")
+                        (Text("\(Narrative.tagName(impact.tag, journal: model.journal)) · Tagesform ")
                             + Text(Format.signedInt(difference)).foregroundStyle(Color.effectText(difference)).fontDesign(.rounded))
                             .font(.headline)
                         Text("\(impact.withCount) Tage mit · \(impact.withoutCount) ohne\(impact.tag.isAuto ? " · aus deinen Daten" : "")")
@@ -291,9 +291,9 @@ struct TodayView: View {
 
     private func calibrationText(missing: Int, phase: MedicationPhase?) -> String {
         let nights = missing == 1 ? "1 Nacht" : "\(missing) Nächte"
-        guard let phase else { return "Noch \(nights), dann gibt es einen Recovery-Wert." }
+        guard let phase else { return "Noch \(nights), dann gibt es einen Tagesform-Wert." }
         let scope = phase.isBetaBlocker ? "unter Betablocker" : "dieser Phase"
-        return "Noch \(nights), dann gibt es wieder einen Recovery-Wert, verglichen nur mit Nächten \(scope)."
+        return "Noch \(nights), dann gibt es wieder einen Tagesform-Wert, verglichen nur mit Nächten \(scope)."
     }
 
 }

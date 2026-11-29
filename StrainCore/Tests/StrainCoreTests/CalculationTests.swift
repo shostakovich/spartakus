@@ -11,12 +11,13 @@ struct StrainTests {
         return (0..<count).map { HeartRateMinute(start: start.addingTimeInterval(Double($0) * step), bpm: bpm, source: .appleWatch, isWorkout: false) }
     }
 
-    @Test func scaleMapsReferenceTRIMPToReferenceStrain() {
+    @Test func scaleRunsToAHundredAndGetsHarderToClimb() {
         let scale = StrainScale()
 
-        #expect(abs(scale.strain(fromTRIMP: 250) - 18) < 0.001)
+        #expect(abs(scale.strain(fromTRIMP: 250) - 600.0 / 7) < 0.001)
         #expect(scale.strain(fromTRIMP: 0) == 0)
-        #expect(scale.strain(fromTRIMP: 2000) < 21)
+        #expect(scale.strain(fromTRIMP: 2000) < 100)
+        #expect(scale.strain(fromTRIMP: 100) > 2 * (scale.strain(fromTRIMP: 300) - scale.strain(fromTRIMP: 200)))
         #expect(scale.strain(fromTRIMP: 100) < scale.strain(fromTRIMP: 101))
         #expect(abs(scale.trimp(forStrain: scale.strain(fromTRIMP: 123)) - 123) < 0.001)
     }
@@ -77,7 +78,7 @@ struct StrainTests {
         #expect(strain.secondsInZone[5] == 900)
         #expect(strain.maxHeartRate == 175)
         #expect(strain.averageHeartRate == 147.5)
-        #expect(strain.strain > 0 && strain.strain < 21)
+        #expect(strain.strain > 0 && strain.strain < 100)
     }
 
     @Test(arguments: [(90.0, 0), (95.0, 1), (114.0, 2), (133.0, 3), (152.0, 4), (171.0, 5), (190.0, 5)])
@@ -150,27 +151,28 @@ struct TargetStrainTests {
     let advisor = TargetStrainAdvisor(calculator: StrainCalculator(bounds: HeartRateBounds(max: 185, resting: 50)))
 
     @Test func greenRecoveryPushes() throws {
-        let target = advisor.target(recovery: .green, acwr: .sweetSpot, currentStrain: 4)
+        let target = advisor.target(recovery: .green, acwr: .sweetSpot, currentStrain: 20)
 
         #expect(target.intent == .push)
-        #expect(target.range == 14...18)
+        #expect(target.range == 65...85)
         guard case let .zoneSession(minutes, zone) = target.suggestion else { Issue.record("expected session"); return }
         #expect(minutes >= 10 && minutes % 5 == 0)
         #expect(zone == 2 || zone == 3)
     }
 
     @Test func redRecoveryRecovers() {
-        let target = advisor.target(recovery: .red, acwr: .sweetSpot, currentStrain: 2)
+        let target = advisor.target(recovery: .red, acwr: .sweetSpot, currentStrain: 10)
 
         #expect(target.intent == .recover)
+        #expect(target.range == 20...45)
         #expect(target.suggestion == .activeRecovery(minutes: 30))
     }
 
     @Test func highACWROverridesGreenRecovery() {
-        let target = advisor.target(recovery: .green, acwr: .high, currentStrain: 8)
+        let target = advisor.target(recovery: .green, acwr: .high, currentStrain: 40)
 
         #expect(target.intent == .recover)
-        #expect(target.range == 6...10)
+        #expect(target.range == 30...50)
         #expect(target.suggestion == .rest)
     }
 
@@ -178,19 +180,37 @@ struct TargetStrainTests {
         let target = advisor.target(recovery: .green, acwr: .caution, currentStrain: 0)
 
         #expect(target.intent == .maintain)
-        #expect(target.range == 12...16)
+        #expect(target.range == 55...75)
     }
 
     @Test func lowACWRWithGreenAddsLoad() {
-        #expect(advisor.target(recovery: .green, acwr: .low, currentStrain: 0).range == 15...19)
+        #expect(advisor.target(recovery: .green, acwr: .low, currentStrain: 0).range == 70...90)
+    }
+
+    @Test func highACWROnARedDayAsksForLeast() {
+        #expect(advisor.target(recovery: .red, acwr: .high, currentStrain: 0).range == 20...40)
+    }
+
+    @Test func withoutARecoveryScoreTheTargetIsModerate() {
+        let target = advisor.target(recovery: nil, acwr: nil, currentStrain: 0)
+
+        #expect(target.intent == .maintain)
+        #expect(target.range == 40...55)
+    }
+
+    @Test func aValueShownAsTheUpperBoundIsStillWithinTheTarget() {
+        let target = advisor.target(recovery: .red, acwr: nil, currentStrain: 0)
+
+        #expect(!target.isExceeded(by: 45.9))
+        #expect(target.isExceeded(by: 46))
     }
 
     @Test func reachedTargetSaysSo() {
-        #expect(advisor.target(recovery: .yellow, acwr: nil, currentStrain: 13).suggestion == .targetReached)
+        #expect(advisor.target(recovery: .yellow, acwr: nil, currentStrain: 62).suggestion == .targetReached)
     }
 
     @Test func smallGapNeedsShortZoneTwoSession() {
-        guard case let .zoneSession(minutes, zone) = advisor.target(recovery: .yellow, acwr: nil, currentStrain: 9).suggestion else {
+        guard case let .zoneSession(minutes, zone) = advisor.target(recovery: .yellow, acwr: nil, currentStrain: 43).suggestion else {
             Issue.record("expected session"); return
         }
         #expect(zone == 2)

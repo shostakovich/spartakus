@@ -71,7 +71,7 @@ import Testing
     @Test func strainAboveTheTargetIsEnoughEvenOnAGreenDay() {
         let result = moment { dashboard in
             Self.zone(.green, .targetReached)(&dashboard)
-            dashboard.strain?.strain = dashboard.target!.range.upperBound + 0.5
+            dashboard.strain?.strain = dashboard.target!.range.upperBound + 1
         }
         #expect(result == .enough)
     }

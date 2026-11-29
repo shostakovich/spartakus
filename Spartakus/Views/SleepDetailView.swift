@@ -114,7 +114,7 @@ struct SleepDetailView: View {
             Text(Narrative.sleepVersusNeed(slept: slept, need: need.totalHours)).font(.subheadline).foregroundStyle(.secondary)
             VStack(spacing: 8) {
                 needRow(.sleep, "Basis", "aus Einstellungen", Format.hm(need.baseHours))
-                needRow(.strain, "Strain", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "kein Strain bekannt",
+                needRow(.strain, "Beanspruchung", need.previousDayStrain.map { "\(Format.strain($0)) am \(Format.weekday(need.night.adding(days: -1)))" } ?? "keine bekannt",
                         Format.signedHM(need.strainHours))
                 needRow(.harm, "Schuld", need.paybackHours < need.debtBeforeHours * 0.2 - 1e-6
                             ? "höchstens \(Format.hm(need.paybackHours)) je Nacht"
@@ -265,7 +265,7 @@ struct SleepDetailView: View {
         let sleepParts = score.contributors.filter { $0.contributor.group == .sleep }
         let points = Int(sleepParts.map(\.deduction).reduce(0, +).rounded())
         let share = sleepParts.map(\.weight).reduce(0, +)
-        let title = points >= 1 ? "Schlaf kostet \(points) Recovery\u{2011}Punkte" : "Schlaf kostet die Recovery nichts"
+        let title = points >= 1 ? "Schlaf kostet \(points) Tagesform\u{2011}Punkte" : "Schlaf kostet die Tagesform nichts"
         return NavigationLink(value: RecoveryRoute(day: dashboard.day)) {
             HStack(spacing: 12) {
                 // The dot says what sleep does to the score: it pulls it down, or it does not.
@@ -542,7 +542,7 @@ struct SleepExplanationView: View {
         NavigationStack {
             List {
                 Section("Bedarf") {
-                    Text("Basis aus den Einstellungen, plus 0,85 min je Strain-Punkt des Vortags, plus ein Fünftel der Schlafschuld vor der Nacht, höchstens 45 min.")
+                    Text("Basis aus den Einstellungen, plus 0,18 min je Beanspruchungspunkt des Vortags, plus ein Fünftel der Schlafschuld vor der Nacht, höchstens 45 min.")
                 }
                 Section("Schlafschuld") {
                     Text("Laufende Summe über 14 Nächte aus Bedarf (ohne Rückzahlung) minus Schlaf, nie unter null. Länger schlafen baut sie ab.")
@@ -553,8 +553,8 @@ struct SleepExplanationView: View {
                 Section("Tiefpunkt") {
                     Text("Niedrigster Puls im gleitenden 10-Minuten-Mittel während des Schlafs. Liegt er in der zweiten Nachthälfte, gilt er als spät.")
                 }
-                Section("Recovery") {
-                    Text("Der Schlaf-Anteil der Recovery vergleicht mit dem Bedarf genau dieser Nacht, deshalb können sich frühere Werte nachträglich ändern.")
+                Section("Tagesform") {
+                    Text("Der Schlaf-Anteil der Tagesform vergleicht mit dem Bedarf genau dieser Nacht, deshalb können sich frühere Werte nachträglich ändern.")
                 }
             }
             .groupedOnPage()

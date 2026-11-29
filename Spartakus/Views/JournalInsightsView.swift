@@ -173,7 +173,7 @@ struct JournalInsightsView: View {
                     Text("Größter Zusammenhang").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                     (Text("\(Narrative.tagName(impact.tag, journal: model.journal)): ")
                         + Text(Format.signedInt(difference)).foregroundStyle(Color.effectText(difference)).fontDesign(.rounded)
-                        + Text(" Recovery\u{2011}Punkte")).font(.headline)
+                        + Text(" Tagesform\u{2011}Punkte")).font(.headline)
                     Text("an \(impact.withCount) Tagen, verglichen mit \(impact.withoutCount) ohne").font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)

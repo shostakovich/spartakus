@@ -70,7 +70,8 @@ extension LocalStore {
 
     /// Bumped when cached days need a new pass (`hasDerivedMetrics`).
     /// 2: strain and zones from every heart-rate sample instead of minutes.
-    static let derivedVersion = 2
+    /// 3: strain from 0 to 100.
+    static let derivedVersion = 3
 
     public func dailyLoads() async throws -> [(load: DailyLoad, strain: Double)] {
         try await read { db in try Self.dailyLoads(db).map { ($0.load, $0.strain) } }
@@ -104,7 +105,9 @@ extension LocalStore {
     /// False until every cached day was computed by the current version.
     public func hasDerivedMetrics() async throws -> Bool {
         try await read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM daily_load WHERE version < ?", arguments: [Self.derivedVersion]) == 0
+            try ["daily_load", "training"].allSatisfy { table in
+                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table) WHERE version < ?", arguments: [Self.derivedVersion]) == 0
+            }
         }
     }
 
@@ -288,9 +291,9 @@ struct DerivedAccess: DerivedStoreAccess {
         }
         try db.execute(sql: "DELETE FROM training WHERE day = ?", arguments: [day])
         for training in derived.trainings {
-            try db.execute(sql: "INSERT OR REPLACE INTO training (id, day, start, peak, maxHeartRate, payload) VALUES (?, ?, ?, ?, ?, ?)",
+            try db.execute(sql: "INSERT OR REPLACE INTO training (id, day, start, peak, maxHeartRate, payload, version) VALUES (?, ?, ?, ?, ?, ?, ?)",
                            arguments: [training.id, training.day.description, training.start.timeIntervalSince1970, training.peakHeartRate,
-                                       derived.maxHeartRate, try Payload.encode(training)])
+                                       derived.maxHeartRate, try Payload.encode(training), LocalStore.derivedVersion])
         }
     }
 }

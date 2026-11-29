@@ -1,7 +1,21 @@
 # Spartakus
 
-The language of trainings, goals and daylight in Spartakus: what the user did, how it is measured and what they
-aim for. Terms are named as in the code; the German name is what the UI shows.
+The language of the day's scores, trainings, goals and daylight in Spartakus: what the user did, how it is measured
+and what they aim for. Terms are named as in the code; the German name is what the UI shows.
+
+## The day
+
+**Strain** · _de:_ Beanspruchung
+- How much a day or a **Training** asked of the body, from 0 to 100, read from its **Effort** on a curve that gets
+  harder to climb. A reading, not a sum: two trainings of 40 don't make a day of 80. Not the training load
+  (Trainingsbelastung), which is **Effort** over weeks.
+- _Example:_ "A two-hour ride gives a Beanspruchung of 68; on a green day the target is 65–85"
+- _Avoid:_ Belastung
+
+**Recovery** · _de:_ Tagesform
+- How ready the body is on a day, from 0 to 100, from the night before it against the user's own baselines: green
+  from 70, yellow from 60, red below. Not how well the user slept, which is one of its contributors.
+- _Avoid:_ Recovery (in the UI), Erholung, Readiness
 
 ## Trainings
 
@@ -21,7 +35,7 @@ aim for. Terms are named as in the code; the German name is what the UI shows.
   e.g. Mobility for Yoga, Pilates and Tai-Chi (`ActivityCategory`). Not a **Sport**.
 
 **Effort** · _de:_ Anstrengung
-- The TRIMP of a **Training**, from its heart rate. Efforts can be summed across trainings and days; strain (0–21)
+- The TRIMP of a **Training**, from its heart rate. Efforts can be summed across trainings and days; **Strain**
   can't, so totals and **Goals** use effort.
 - _Avoid:_ strain (for a sum), load
 

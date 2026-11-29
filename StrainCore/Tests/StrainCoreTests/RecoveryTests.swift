@@ -222,14 +222,14 @@ struct RecoveryTests {
     // MARK: Activity
 
     @Test func aHardDayBeforeLowersPreviousDayActivity() throws {
-        var strains = Dictionary(uniqueKeysWithValues: (2...29).map { (today.adding(days: -$0), 8.0) })
-        strains[today.adding(days: -1)] = 18
+        var strains = Dictionary(uniqueKeysWithValues: (2...29).map { (today.adding(days: -$0), 40.0) })
+        strains[today.adding(days: -1)] = 90
         let hard = try score(H.night(0), strains: strains)
         let activity = try #require(hard.contributor(.previousDayActivity))
-        #expect(activity.score <= 52)
-        #expect(activity.reference == 8)
+        #expect(activity.score == 52)
+        #expect(activity.reference == 40)
 
-        let few = Dictionary(uniqueKeysWithValues: (1...10).map { (today.adding(days: -$0), 8.0) })
+        let few = Dictionary(uniqueKeysWithValues: (1...10).map { (today.adding(days: -$0), 40.0) })
         #expect(try score(H.night(0), strains: few).contributor(.previousDayActivity) == nil)
     }
 

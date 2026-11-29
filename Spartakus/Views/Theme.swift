@@ -62,11 +62,11 @@ extension Color {
 
 // MARK: Chart roles
 
-/// Charts draw from these roles only. The three measures (Recovery's zones, Strain, Schlaf) and harm and help are
+/// Charts draw from these roles only. The three measures (Tagesform's zones, Beanspruchung, Schlaf) and harm and help are
 /// reserved: no chart uses them for anything else.
 extension Color {
-    /// Heart-rate zones 1 to 5: Strain blue in five steps, light to deep (dim to bright in the dark). Zones are
-    /// intensity, so they read as an order, and they are what Strain is made of. Validated as an ordinal ramp on
+    /// Heart-rate zones 1 to 5: Beanspruchung blue in five steps, light to deep (dim to bright in the dark). Zones are
+    /// intensity, so they read as an order, and they are what Beanspruchung is made of. Validated as an ordinal ramp on
     /// the card in both appearances and on the Mac.
     static func zone(_ zone: Int) -> Color {
         switch zone {

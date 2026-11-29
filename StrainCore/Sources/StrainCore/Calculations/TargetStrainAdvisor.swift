@@ -17,6 +17,11 @@ public struct StrainTarget: Hashable, Sendable {
     public var range: ClosedRange<Double>
     public var intent: TrainingIntent
     public var suggestion: TrainingSuggestion
+
+    /// Whole points count, as the interface shows them: 45.9 reads 45 and is within a target that ends at 45.
+    public func isExceeded(by strain: Double) -> Bool {
+        strain.rounded(.down) > range.upperBound
+    }
 }
 
 public struct TargetStrainAdvisor: Sendable {
@@ -28,21 +33,21 @@ public struct TargetStrainAdvisor: Sendable {
 
     public func target(recovery: RecoveryZone?, acwr: ACWRBand?, currentStrain: Double) -> StrainTarget {
         var (range, intent): (ClosedRange<Double>, TrainingIntent) = switch recovery {
-        case .green: (14...18, .push)
-        case .yellow: (10...14, .maintain)
-        case .red: (4...9, .recover)
-        case nil: (8...12, .maintain)
+        case .green: (65...85, .push)
+        case .yellow: (50...65, .maintain)
+        case .red: (20...45, .recover)
+        case nil: (40...55, .maintain)
         }
 
         switch acwr {
         case .high:
-            range = recovery == .red ? 4...8 : 6...10
+            range = recovery == .red ? 20...40 : 30...50
             intent = .recover
         case .caution:
-            range = shifted(range, by: -2)
+            range = shifted(range, by: -10)
             if intent == .push { intent = .maintain }
         case .low where recovery == .green:
-            range = shifted(range, by: 1)
+            range = shifted(range, by: 5)
         default:
             break
         }

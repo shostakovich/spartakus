@@ -17,9 +17,9 @@ bedeutet". The few other users start without prior knowledge, so setup and wordi
 
 ## Product Purpose
 
-Spartakus turns Oura Ring and Apple Health data into Strain, Recovery, training load and sleep need, in the
-style of WHOOP, without a subscription. It succeeds when it does four things better than the apps of Oura,
-WHOOP and Apple (all four confirmed by Robert):
+Spartakus turns Oura Ring and Apple Health data into Beanspruchung, Tagesform, training load and sleep need,
+without a subscription. It succeeds when it does four things better than the apps of Oura, WHOOP and Apple (all
+four confirmed by Robert):
 
 - numbers that can be explained: every value shows what it is made of and what pulls it down today,
 - it reckons with medication: beta-blocker phases get their own baselines instead of wrong scores,
@@ -28,7 +28,7 @@ WHOOP and Apple (all four confirmed by Robert):
 
 ## Positioning
 
-A recovery score that stays honest under a beta blocker and can say in one sentence why it is what it is,
+A Tagesform score that stays honest under a beta blocker and can say in one sentence why it is what it is,
 computed on the user's own devices from sources they already own.
 
 ## Operating Context
@@ -36,7 +36,7 @@ computed on the user's own devices from sources they already own.
 - The iPhone is the data source (Apple Health, Oura); iPad and Mac receive the days through the user's private
   iCloud and show the same numbers.
 - A morning glance at Heute, a look after a workout, one journal entry a day for the day before.
-- The interface is German. The domain words are fixed: Strain, Recovery, Schlafschuld, Grundlinie, Journal, Tags.
+- The interface is German. The domain words are fixed: Beanspruchung, Tagesform, Schlafschuld, Grundlinie, Journal, Tags.
 - Decisions about the scores are recorded in `DECISIONS.md` and bind the interface (for example: tags never
   change a baseline).
 
@@ -47,7 +47,7 @@ computed on the user's own devices from sources they already own.
 - The Mac is a native target with its own sidebar layout. Impeccable's platform field has no value for macOS;
   `ios` is recorded, and every design step covers iPhone, iPad and Mac (Robert: "Bitte auch Mac und iPad OS
   berücksichtigen").
-- Screens: Heute, Recovery, Schlaf, Training, Trends, Journal-Einblicke, tag and workout detail, Einstellungen.
+- Screens: Heute, Tagesform, Schlaf, Training, Trends, Journal-Einblicke, tag and workout detail, Einstellungen.
 - Launched with `--demo` the app shows invented data on every screen (README, "Demo data"); design work is
   checked there, in the light and the dark appearance.
 - Pictures of the Igel are generated with Codex from the app icon and the character sheet
