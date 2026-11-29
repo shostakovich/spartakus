@@ -289,6 +289,14 @@ struct SyncSettingsView: View {
                     Text("Neue Tage vom iPhone kommen per Push, solange die App läuft, auch im Hintergrund.")
                 }
             }
+            Section {
+                NavigationLink { SyncLogView() } label: {
+                    LabeledContent("Protokoll", value: "\(SyncLabels.runs(model.traceLog.runs(since: .now.addingTimeInterval(-86_400)).count)) in 24 h")
+                }
+                NavigationLink { SyncMeasurementsView() } label: { Text("Messwerte") }
+            } footer: {
+                Text("Was die Synchronisierung auf diesem Gerät tut und wie lange sie braucht.")
+            }
         }
         .formStyle(.grouped)
         .groupedOnPage()
@@ -309,6 +317,7 @@ struct SyncSettingsView: View {
         switch kind {
         case .nights: "lädt Nächte"
         case .trainings: "lädt Trainings"
+        case .heartRate: "lädt Herzfrequenz"
         }
     }
 }

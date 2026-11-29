@@ -5,6 +5,10 @@ import StrainCore
 
 /// Workouts and heart rate use anchored queries (incremental, with deletions). Sleep, HRV, resting HR and
 /// active energy are derived per night/day, so they are re-read for a trailing window and replaced.
+///
+/// Heart rate is kept at the source's own resolution. Health reports deleted heart rate only by UUID, which a
+/// stored series doesn't keep, so a deletion re-reads the last week instead. The first sync reads only recent heart
+/// rate; the rest comes with the history, a chunk at a time.
 final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
     let id = "healthkit"
 
@@ -12,7 +16,13 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
     private let timeZone: TimeZone
     private let initialHistoryDays: Int
     private let overlapDays: Int
+    /// All-day heart rate the first sync reads; the heart rate history goes back from there.
+    private let recentHeartRateDays: Int
+    /// Re-read and replaced when Health reports deleted heart rate.
+    private let heartRateDeletionDays = 7
     private let pageSize = 20_000
+    /// The start of the stored track of each recording that has one, so its route isn't read again.
+    private let trackStarts: @Sendable ([SourceRef]) async -> [SourceRef: Coordinate]
 
     static var readTypes: Set<HKObjectType> {
         let base: Set<HKObjectType> = [
@@ -37,13 +47,16 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
     private let nightHistoryDays: Int
 
     init(store: HKHealthStore = HKHealthStore(), timeZone: TimeZone = .current, initialHistoryDays: Int = 120,
-         vitalHistoryDays: Int = 3 * 365, nightHistoryDays: Int = 10 * 365, overlapDays: Int = 3) {
+         vitalHistoryDays: Int = 3 * 365, nightHistoryDays: Int = 10 * 365, overlapDays: Int = 3, recentHeartRateDays: Int = 14,
+         trackStarts: @escaping @Sendable ([SourceRef]) async -> [SourceRef: Coordinate] = { _ in [:] }) {
         self.store = store
         self.timeZone = timeZone
         self.initialHistoryDays = initialHistoryDays
         self.vitalHistoryDays = vitalHistoryDays
         self.nightHistoryDays = nightHistoryDays
         self.overlapDays = overlapDays
+        self.recentHeartRateDays = recentHeartRateDays
+        self.trackStarts = trackStarts
     }
 
     func requestAuthorization() async throws {
@@ -65,18 +78,27 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
         var batch = ImportBatch()
 
         let workouts = try await anchored(.workout(HKQuery.predicateForSamples(withStart: historyStart, end: nil)), key: "workout", tokens: &tokens)
-        // Routes arrive after their workout, so recent workouts are read again.
+        // Routes arrive after their workout, so recent workouts are read again; their tracks only until one is stored.
         let recent = anchor == nil ? [] : try await samples(.workout(HKQuery.predicateForSamples(withStart: windowStart, end: nil)))
         let deletedIDs = Set(workouts.deleted.map(\.uuid))
         let changed = Dictionary((recent + workouts.added).map { ($0.uuid, $0) }) { _, added in added }.values
             .filter { !deletedIDs.contains($0.uuid) }
-        for workout in changed { batch.workouts.append(await map(workout)) }
+        let (mapped, tracks) = await map(Array(changed))
+        batch.workouts = mapped
+        batch.tracks = tracks
         batch.deleted += workouts.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
 
-        let heartRateType = HKQuantityType(.heartRate)
-        let heartRates = try await anchored(.quantitySample(type: heartRateType, predicate: HKQuery.predicateForSamples(withStart: historyStart, end: nil)), key: "heartRate", tokens: &tokens)
-        batch.heartRates = heartRates.added.map(mapHeartRate)
-        batch.deleted += heartRates.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+        // The first sync reads only recent heart rate; after it the anchor follows everything Health adds.
+        let isFirstHeartRateSync = tokens["heartRate"] == nil
+        let heartRateStart = isFirstHeartRateSync ? LocalDate(now, in: timeZone).adding(days: -recentHeartRateDays).startDate(in: timeZone) : historyStart
+        let anchoredHeartRate = try await anchoredHeartRates(since: heartRateStart, tokens: &tokens)
+        batch.heartRates = anchoredHeartRate.added
+        batch.deleted += anchoredHeartRate.deleted.map { .healthKit(uuid: $0.uuid.uuidString) }
+        if !anchoredHeartRate.deleted.isEmpty {
+            let reread = DateInterval(start: LocalDate(now, in: timeZone).adding(days: -heartRateDeletionDays).startDate(in: timeZone), end: now)
+            batch.heartRates += try await heartRates(in: reread, context: .allDay)
+            batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .heartRate, interval: reread))
+        }
 
         let vitalStart = LocalDate(now, in: timeZone).adding(days: -vitalHistoryDays).startDate(in: timeZone)
         for vital in Self.vitalTypes {
@@ -105,34 +127,82 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
 
         if anchor == nil {
             let full = DateInterval(start: historyStart, end: now)
-            batch.replacing += [
-                ReplaceScope(sources: healthKitSources, kind: .workout, interval: full),
-                ReplaceScope(sources: healthKitSources, kind: .heartRate, interval: full),
-                // Older vitals are upserted by UUID; replacing them all would mark years of days as changed.
-                ReplaceScope(sources: healthKitSources, kind: .vital, interval: full),
-            ]
+            // An empty read (access revoked, say) never removes what is stored.
+            if !batch.workouts.isEmpty { batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .workout, interval: full)) }
+            if !batch.heartRates.isEmpty {
+                batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .heartRate,
+                                                    interval: DateInterval(start: heartRateStart, end: max(now, heartRateStart))))
+            }
+            // Older vitals are upserted by UUID; replacing them all would mark years of days as changed.
+            if !batch.vitals.isEmpty { batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .vital, interval: full)) }
         }
 
-        batch.nights = try await nights(in: window)
+        // Nights only where their samples changed: most wakes bring nothing new for them.
+        if let nightWindow = try await changedNights(in: window, firstSync: anchor == nil, now: now, tokens: &tokens) {
+            batch.nights = try await nights(in: nightWindow)
+            batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .night, interval: nightWindow))
+        }
         batch.activities = try await activeEnergy(in: window)
-        batch.replacing += [
-            ReplaceScope(sources: healthKitSources, kind: .night, interval: window),
-            ReplaceScope(sources: healthKitSources, kind: .activity, interval: window),
-        ]
+        batch.replacing.append(ReplaceScope(sources: healthKitSources, kind: .activity, interval: window))
 
         return ImportResult(batch: batch, anchor: SyncAnchor(tokens: tokens, lastSync: now))
     }
 
+    /// The types a night is built from, besides heart rate.
+    private static let nightTypes: [(key: String, type: HKSampleType)] = [
+        ("night.sleep", HKCategoryType(.sleepAnalysis)), ("night.hrv", HKQuantityType(.heartRateVariabilitySDNN)),
+        ("night.resting", HKQuantityType(.restingHeartRate)), ("night.respiratory", HKQuantityType(.respiratoryRate)),
+        ("night.oxygen", HKQuantityType(.oxygenSaturation)),
+    ]
+
+    /// The whole window is read at least this often, for heart rate that reached a night after its sleep samples.
+    private static let fullNightReadInterval: TimeInterval = 12 * 3600
+
+    /// The part of `window` whose nights must be read again, nil when none changed. Anchored queries over the night
+    /// types tell which days got samples; a deletion, the first sync or twelve hours since the last full read read the
+    /// whole window. Watches and rings write a night's heart rate with its sleep, so new heart rate alone doesn't count.
+    private func changedNights(in window: DateInterval, firstSync: Bool, now: Date, tokens: inout [String: Data]) async throws -> DateInterval? {
+        var days = Set<LocalDate>()
+        let lastFullRead = tokens["night.fullRead"].flatMap { Double(String(decoding: $0, as: UTF8.self)) }.map(Date.init(timeIntervalSince1970:))
+        var readAll = firstSync || lastFullRead.map { now.timeIntervalSince($0) >= Self.fullNightReadInterval } ?? true
+        for night in Self.nightTypes {
+            let isNew = tokens[night.key] == nil
+            let result = try await anchored(HKSamplePredicate<HKSample>.sample(type: night.type, predicate: HKQuery.predicateForSamples(withStart: window.start, end: nil)),
+                                            key: night.key, tokens: &tokens)
+            // A type read for the first time (an update) delivers its whole window.
+            readAll = readAll || isNew || !result.deleted.isEmpty
+            for sample in result.added {
+                days.formUnion([LocalDate(sample.startDate, in: timeZone), LocalDate(sample.endDate, in: timeZone)])
+            }
+        }
+        if readAll {
+            tokens["night.fullRead"] = Data(String(now.timeIntervalSince1970).utf8)
+            return window
+        }
+        let inWindow = days.filter { window.contains($0.startDate(in: timeZone)) || window.contains($0.adding(days: 1).startDate(in: timeZone)) }
+        guard let first = inWindow.min(), let last = inWindow.max() else { return nil }
+        // A night ends on the day after it began; the day before the first sample may hold its start.
+        let start = max(window.start, first.startDate(in: timeZone))
+        let end = min(window.end, last.adding(days: 2).startDate(in: timeZone))
+        return end > start ? DateInterval(start: start, end: end) : nil
+    }
+
     /// Older nights in half-year chunks (the sleep-window heart-rate query grows with every night); trainings in
-    /// years, with the heart rate inside them.
+    /// quarters, with the heart rate inside them at full resolution and their tracks; all-day heart rate in two
+    /// weeks, about a hundred thousand samples.
     func backfillChunk(_ backfill: HistoryBackfill, since anchor: SyncAnchor?) async throws -> ImportResult? {
         guard let anchor, anchor.lastSync != nil else { return nil }
         // Without access to routes every training would be stored as one without a track; nil retries later.
         if backfill.kind == .trainings, await needsAuthorization() { return nil }
         let today = LocalDate(.now, in: timeZone)
-        let chunkDays = backfill.kind == .nights ? 180 : 365
+        let chunkDays = switch backfill.kind {
+        case .nights: 180
+        case .trainings: 90
+        case .heartRate: 14
+        }
+        let regularDays = backfill.kind == .heartRate ? recentHeartRateDays : initialHistoryDays
         guard let range = backfill.nextChunk(tokens: anchor.tokens, today: today, historyDays: nightHistoryDays,
-                                             regularHistoryDays: initialHistoryDays, chunkDays: chunkDays) else { return nil }
+                                             regularHistoryDays: regularDays, chunkDays: chunkDays) else { return nil }
         let interval = HistoryBackfill.interval(range, in: timeZone)
         let healthKitSources = Set(DataSource.allCases.filter(\.isHealthKit))
         let batch = switch backfill.kind {
@@ -141,29 +211,104 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
                         replacing: [ReplaceScope(sources: healthKitSources, kind: .night, interval: interval)])
         case .trainings:
             try await trainings(in: interval, withHeartRate: !backfill.rereadsRegularWindow(anchor.tokens), sources: healthKitSources)
+        case .heartRate:
+            try await heartRateChunk(in: interval, sources: healthKitSources)
         }
         var next = anchor
         backfill.markCovered(&next.tokens, from: range.lowerBound)
         return ImportResult(batch: batch, anchor: next)
     }
 
+    /// An empty read (access revoked, say) never removes what is stored.
+    private func heartRateChunk(in interval: DateInterval, sources: Set<DataSource>) async throws -> ImportBatch {
+        let samples = try await heartRates(in: interval, context: .allDay)
+        return ImportBatch(heartRates: samples, replacing: samples.isEmpty ? [] : [ReplaceScope(sources: sources, kind: .heartRate, interval: interval)])
+    }
+
     private func trainings(in interval: DateInterval, withHeartRate: Bool, sources: Set<DataSource>) async throws -> ImportBatch {
         let found = try await samples(.workout(HKQuery.predicateForSamples(withStart: interval.start, end: interval.end)))
             .filter { interval.start <= $0.startDate && $0.startDate < interval.end }
-        var workouts: [Workout] = []
-        var heartRates: [SourceRef: HeartRateSample] = [:]
-        for record in found {
-            let workout = await map(record)
-            workouts.append(workout)
-            // One query per training keeps a year of second-by-second samples out of memory.
-            if withHeartRate {
-                let predicate = HKQuery.predicateForSamples(withStart: record.startDate, end: record.endDate, options: .strictStartDate)
-                let raw = try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: predicate))
-                for sample in WorkoutHeartRate.condense(raw.map(mapHeartRate), inside: [workout]) { heartRates[sample.ref] = sample }
+        let (workouts, tracks) = await map(found)
+        var heartRates: [HeartRateSample] = []
+        if withHeartRate {
+            // One query per training keeps the hours between trainings out of memory.
+            for record in found {
+                heartRates += try await self.heartRates(in: DateInterval(start: record.startDate, end: max(record.startDate, record.endDate)), context: .workout)
             }
         }
-        return ImportBatch(workouts: workouts, heartRates: Array(heartRates.values),
+        return ImportBatch(workouts: workouts, heartRates: heartRates, tracks: tracks,
                            replacing: [ReplaceScope(sources: sources, kind: .workout, interval: interval)])
+    }
+
+    // MARK: Heart rate
+
+    private static let bpm = HKUnit.count().unitDivided(by: .minute())
+
+    /// The anchored query over heart rate, each page turned into series samples right away, so the Health objects of
+    /// a long first read don't pile up.
+    private func anchoredHeartRates(since start: Date, tokens: inout [String: Data]) async throws -> (added: [HeartRateSample], deleted: [HKDeletedObject]) {
+        let predicate = HKSamplePredicate.quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForSamples(withStart: start, end: nil))
+        var anchor = tokens["heartRate"].flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: HKQueryAnchor.self, from: $0) }
+        var added: [HeartRateSample] = []
+        var deleted: [HKDeletedObject] = []
+        while true {
+            let result = try await HKAnchoredObjectQueryDescriptor(predicates: [predicate], anchor: anchor, limit: pageSize).result(for: store)
+            added += try await expand(result.addedSamples, context: .allDay)
+            deleted += result.deletedObjects
+            anchor = result.newAnchor
+            if result.addedSamples.count + result.deletedObjects.count < pageSize { break }
+        }
+        if let anchor {
+            tokens["heartRate"] = try NSKeyedArchiver.archivedData(withRootObject: anchor, requiringSecureCoding: true)
+        }
+        return (added, deleted)
+    }
+
+    /// Every heart-rate measurement inside `interval`, also from series samples that started before it.
+    private func heartRates(in interval: DateInterval, context: HeartRateContext) async throws -> [HeartRateSample] {
+        let predicate = HKQuery.predicateForSamples(withStart: interval.start, end: interval.end)
+        return try await expand(try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: predicate)), context: context)
+            .filter { interval.start <= $0.timestamp && $0.timestamp <= interval.end }
+    }
+
+    /// A sample that stands for several measurements (`count > 1`, e.g. a series a watch wrote at once) is expanded
+    /// into each measurement at its own time.
+    private func expand(_ samples: [HKQuantitySample], context: HeartRateContext) async throws -> [HeartRateSample] {
+        let series = samples.filter { $0.count > 1 }
+        var result = samples.filter { $0.count <= 1 }.map { sample(from: $0, at: $0.startDate, bpm: $0.quantity.doubleValue(for: Self.bpm), context: context) }
+        guard !series.isEmpty else { return result }
+        let predicate = HKSamplePredicate.quantitySample(type: HKQuantityType(.heartRate), predicate: HKQuery.predicateForObjects(with: Set(series.map(\.uuid))))
+        for try await measurement in HKQuantitySeriesSampleQueryDescriptor(predicate: predicate, options: [.includeSample]).results(for: store) {
+            guard let owner = measurement.sample else { continue }
+            result.append(sample(from: owner, at: measurement.dateInterval.start, bpm: measurement.quantity.doubleValue(for: Self.bpm), context: context))
+        }
+        return result
+    }
+
+    private func sample(from owner: HKQuantitySample, at time: Date, bpm: Double, context: HeartRateContext) -> HeartRateSample {
+        let info = sourceInfo(owner)
+        return HeartRateSample(seriesSource: HealthKitSourceClassifier.classify(info), bundleID: info.bundleID, timestamp: time, bpm: bpm, context: context)
+    }
+
+    // MARK: Measurements
+
+    /// Heart rate inside the last `limit` trainings, per source: how finely each one records, and whether Health
+    /// hands out series samples. For the measurements under Synchronisierung.
+    func heartRateResolution(trainings limit: Int = 20) async throws -> [HeartRateResolution] {
+        let workouts = try await HKSampleQueryDescriptor(predicates: [.workout()], sortDescriptors: [SortDescriptor(\.startDate, order: .reverse)],
+                                                         limit: limit).result(for: store)
+        var observations: [HeartRateResolution.Observation] = []
+        for workout in workouts {
+            let predicate = HKQuery.predicateForSamples(withStart: workout.startDate, end: workout.endDate, options: .strictStartDate)
+            for sample in try await samples(.quantitySample(type: HKQuantityType(.heartRate), predicate: predicate)) {
+                let info = sourceInfo(sample)
+                observations.append(HeartRateResolution.Observation(
+                    workoutID: workout.uuid.uuidString, source: HealthKitSourceClassifier.classify(info), bundleID: info.bundleID,
+                    timestamp: sample.startDate, count: sample.count
+                ))
+            }
+        }
+        return HeartRateResolution.survey(observations)
     }
 
     // MARK: Background delivery
@@ -178,15 +323,17 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
         ]
     }
 
-    /// Wakes the app when Health gets new workouts, sleep or HRV, also in the background.
-    /// `onChange` must finish its sync before returning; HealthKit waits for it.
-    func observeChanges(_ onChange: @escaping @Sendable () async -> Void) async {
+    /// Wakes the app when Health gets new workouts, sleep or HRV, also in the background. `onChange` gets whether
+    /// the change was a workout (worth uploading right away) and must finish its sync before returning; HealthKit
+    /// waits for it.
+    func observeChanges(_ onChange: @escaping @Sendable (_ isWorkout: Bool) async -> Void) async {
         for (type, frequency) in Self.observedTypes {
+            let isWorkout = type == HKObjectType.workoutType()
             let query = HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
                 guard error == nil else { completion(); return }
                 let done = UncheckedCompletion(completion)
                 Task {
-                    await onChange()
+                    await onChange(isWorkout)
                     done.call()
                 }
             }
@@ -278,48 +425,54 @@ final class HealthKitImporter: HistoryBackfilling, @unchecked Sendable {
         HealthKitSourceInfo(bundleID: sample.sourceRevision.source.bundleIdentifier, productType: sample.sourceRevision.productType)
     }
 
-    private func map(_ workout: HKWorkout) async -> Workout {
+    /// Recordings with their tracks: a recording whose track is stored keeps it without reading its route again.
+    private func map(_ records: [HKWorkout]) async -> (workouts: [Workout], tracks: [WorkoutTrack]) {
+        let refs = records.map { SourceRef(source: HealthKitSourceClassifier.classify(sourceInfo($0)), recordID: $0.uuid.uuidString) }
+        let known = await trackStarts(refs)
+        var workouts: [Workout] = [], tracks: [WorkoutTrack] = []
+        for (record, ref) in zip(records, refs) {
+            var start = known[ref]
+            var hasRoute: Bool? = start != nil ? true : nil
+            if start == nil, let track = try? await track(of: record, ref: ref) {
+                hasRoute = !track.points.isEmpty
+                start = track.start
+                if hasRoute == true { tracks.append(track) }
+            }
+            workouts.append(map(record, ref: ref, hasRoute: hasRoute, start: start))
+        }
+        return (workouts, tracks)
+    }
+
+    private func map(_ workout: HKWorkout, ref: SourceRef, hasRoute: Bool?, start: Coordinate?) -> Workout {
         let info = sourceInfo(workout)
         let distanceTypes: [HKQuantityTypeIdentifier] = [.distanceWalkingRunning, .distanceCycling, .distanceSwimming, .distanceDownhillSnowSports]
         let distance = distanceTypes.lazy.compactMap { workout.statistics(for: HKQuantityType($0))?.sumQuantity()?.doubleValue(for: .meter()) }.first
         let type = workout.workoutActivityType.activityType
-        let route = try? await routeFacts(of: workout)
         return Workout(
-            ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: workout.uuid.uuidString),
-            activityName: type.label, category: type.category, activityType: type,
+            ref: ref, activityName: type.label, category: type.category, activityType: type,
             start: workout.startDate, end: workout.endDate,
             timeZoneIdentifier: workout.metadata?[HKMetadataKeyTimeZone] as? String,
             energyKcal: workout.statistics(for: HKQuantityType(.activeEnergyBurned))?.sumQuantity()?.doubleValue(for: .kilocalorie()),
             distanceMeters: distance, activeDuration: workout.duration > 0 ? workout.duration : nil,
-            hasRoute: route?.hasRoute, isIndoor: workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool,
-            startLatitude: route?.start?.latitude, startLongitude: route?.start?.longitude,
+            hasRoute: hasRoute, isIndoor: workout.metadata?[HKMetadataKeyIndoorWorkout] as? Bool,
+            startLatitude: start?.latitude, startLongitude: start?.longitude,
             sourceBundleID: info.bundleID
         )
     }
 
-    private struct RouteFacts {
-        var hasRoute: Bool
-        var start: CLLocationCoordinate2D?
-    }
-
-    /// Stops after the first location: the start is all the app needs.
-    private func routeFacts(of workout: HKWorkout) async throws -> RouteFacts {
+    /// Every location of every route of the workout (a paused workout can have several), in time order; a track
+    /// without points when the workout has no route.
+    private func track(of workout: HKWorkout, ref: SourceRef) async throws -> WorkoutTrack {
         let routes = try await HKSampleQueryDescriptor(predicates: [.workoutRoute(HKQuery.predicateForObjects(from: workout))],
-                                                       sortDescriptors: [], limit: 1).result(for: store)
-        guard let route = routes.first else { return RouteFacts(hasRoute: false) }
-        for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: store) {
-            return RouteFacts(hasRoute: true, start: location.coordinate)
+                                                       sortDescriptors: [SortDescriptor(\.startDate)]).result(for: store)
+        var points: [WorkoutTrack.Point] = []
+        for route in routes {
+            for try await location in HKWorkoutRouteQueryDescriptor(route).results(for: store) {
+                points.append(WorkoutTrack.Point(time: location.timestamp, latitude: location.coordinate.latitude, longitude: location.coordinate.longitude,
+                                                 altitude: location.verticalAccuracy >= 0 ? location.altitude : nil))
+            }
         }
-        return RouteFacts(hasRoute: true)
-    }
-
-    private func mapHeartRate(_ sample: HKQuantitySample) -> HeartRateSample {
-        let info = sourceInfo(sample)
-        return HeartRateSample(
-            ref: SourceRef(source: HealthKitSourceClassifier.classify(info), recordID: sample.uuid.uuidString),
-            timestamp: sample.startDate, bpm: sample.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute())),
-            context: .allDay, sourceBundleID: info.bundleID
-        )
+        return WorkoutTrack(workout: ref, points: points)
     }
 
     private func mapVital(_ sample: HKQuantitySample, kind: VitalKind, unit: HKUnit) -> VitalSample {

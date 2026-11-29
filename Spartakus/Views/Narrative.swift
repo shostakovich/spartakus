@@ -111,6 +111,7 @@ enum Narrative {
         case "icloud": "iCloud"
         case "push": "iCloud-Mitteilungen"
         case "local": "Berechnung"
+        case "migration": "Alte Daten übernehmen"
         default: id
         }
     }

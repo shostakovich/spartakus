@@ -178,7 +178,7 @@ struct PhaseEditorView: View {
                 Text("Max-HF in dieser Phase")
             } footer: {
                 let config = model.settings.metrics.medication.config
-                Text("Schätzung: ein hoher Minutenwert aus deinen Workouts dieser Phase, sobald es mindestens \(config.minimumWorkoutsForMaxHeartRate) sind.")
+                Text("Schätzung: eine der höchsten Spitzen deiner Trainings dieser Phase aus den letzten zwei Jahren, sobald es mindestens \(config.minimumWorkoutsForMaxHeartRate) sind. Eine Spitze ist der höchste Puls, den ein Training \(Int(config.maxHeartRate.holdSeconds)) Sekunden gehalten hat.")
             }
 
             Section {
@@ -224,12 +224,12 @@ struct PhaseEditorView: View {
     }
 
     private func workoutSubtitle(_ preview: HeartRateProfile) -> String {
-        if preview.workoutMaxHeartRate != nil { return "Aus \(preview.workoutCount) Workouts dieser Phase" }
+        if preview.workoutMaxHeartRate != nil { return "Aus den Spitzen von \(preview.workoutCount) Trainings dieser Phase" }
         let interim = preview.interimMaxHeartRate
         if case let .previousPhase(previous) = interim.origin {
-            return "Bis genug Workouts da sind: \(Int(interim.value)) bpm aus der letzten Phase „\(previous.kind.label)“"
+            return "Bis genug Trainings da sind: \(Int(interim.value)) bpm aus der letzten Phase „\(previous.kind.label)“"
         }
-        return "Bis genug Workouts da sind: Formel (\(Int(interim.value)) bpm)"
+        return "Bis genug Trainings da sind: Formel (\(Int(interim.value)) bpm)"
     }
 
     private func date(_ keyPath: WritableKeyPath<MedicationPhase, LocalDate>) -> Binding<Date> {

@@ -1,5 +1,5 @@
 import OSLog
-import SwiftData
+import SpartakusStore
 import SwiftUI
 
 @main
@@ -10,14 +10,12 @@ struct SpartakusApp: App {
     @NSApplicationDelegateAdaptor private var appDelegate: AppDelegate
     #endif
     @Environment(\.scenePhase) private var scenePhase
-    private let container: ModelContainer
     @State private var model: AppModel
 
     init() {
         let demo = DemoMode.data
-        let container = demo == nil ? Self.makeContainer() : DemoMode.container()
-        self.container = container
-        let model = demo.map { AppModel(container: container, settings: .demo($0), demo: $0) } ?? AppModel(container: container)
+        let store = demo == nil ? Self.makeStore() : DemoMode.store()
+        let model = demo.map { AppModel(store: store, settings: .demo($0), demo: $0) } ?? AppModel(store: store)
         _model = State(initialValue: model)
         PushRouter.model = model
         Brand.applyAppearance()
@@ -33,9 +31,9 @@ struct SpartakusApp: App {
                 .environment(model)
                 .task { await model.start() }
         }
-        .modelContainer(container)
         .onChange(of: scenePhase) { _, phase in
             if phase == .background, !DemoMode.isActive { BackgroundScheduler.schedule(historyPending: model.history != .complete) }
+            if phase == .active { Task { await model.becameActive() } }
         }
         #if os(macOS)
         Settings {
@@ -44,31 +42,34 @@ struct SpartakusApp: App {
                 .tint(.brand)
                 .showsProblems(of: model, in: .settings)
                 .environment(model)
-                .modelContainer(container)
                 .frame(minWidth: 520, minHeight: 560)
         }
         #endif
     }
 
-    /// Everything in the store can be re-imported (Health, Oura, iCloud), so a store that can't be opened is
-    /// moved aside and replaced instead of crashing on every launch.
-    private static func makeContainer() -> ModelContainer {
-        let schema = SwiftData.Schema(PersistenceModels.models)
-        let storeURL = URL.applicationSupportDirectory.appending(path: "default.store")
-        // Local only: iCloud sync goes through day packages, not SwiftData's own CloudKit mirroring,
-        // which would otherwise switch on automatically because the app has the CloudKit entitlement.
-        let configuration = ModelConfiguration(schema: schema, url: storeURL, cloudKitDatabase: .none)
+    /// Everything imported can be imported again (Health, Oura, iCloud), so a damaged database is moved aside and
+    /// replaced instead of crashing on every launch. What can't be imported again also lives in iCloud
+    /// key-value storage.
+    private static func makeStore() -> LocalStore {
+        let url = URL.applicationSupportDirectory.appending(path: "spartakus.sqlite")
         do {
-            return try ModelContainer(for: schema, configurations: configuration)
+            return try LocalStore.open(at: url)
+        } catch where !LocalStore.isDamaged(error) {
+            // Anything else (the file still locked, say) passes; the data stays for the next launch.
+            fatalError("Database could not be opened: \(error)")
         } catch {
-            Logger(subsystem: "de.rocu.spartakus", category: "store").error("Store could not be opened, starting fresh: \(error)")
-            let backup = storeURL.deletingLastPathComponent().appending(path: "broken-\(Int(Date().timeIntervalSince1970))")
+            Logger(subsystem: "de.rocu.spartakus", category: "store").error("Database is damaged, starting fresh: \(error)")
+            // What the app remembers about the database belongs to the one moved aside.
+            for key in AppModel.databaseKeys {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            let backup = url.deletingLastPathComponent().appending(path: "broken-\(Int(Date().timeIntervalSince1970))")
             try? FileManager.default.createDirectory(at: backup, withIntermediateDirectories: true)
             for suffix in ["", "-shm", "-wal"] {
-                let file = URL(filePath: storeURL.path() + suffix)
+                let file = URL(filePath: url.path(percentEncoded: false) + suffix)
                 try? FileManager.default.moveItem(at: file, to: backup.appending(path: file.lastPathComponent))
             }
-            return try! ModelContainer(for: schema, configurations: configuration)
+            return try! LocalStore.open(at: url)
         }
     }
 }
