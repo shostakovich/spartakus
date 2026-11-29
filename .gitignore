@@ -4,3 +4,5 @@ StrainCore/.swiftpm/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+SpartakusStore/.build/
+SpartakusStore/.swiftpm/
