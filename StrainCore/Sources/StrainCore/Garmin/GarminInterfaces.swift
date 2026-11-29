@@ -74,10 +74,7 @@ public struct GarminImporter: SourceImporter {
             ))
             let records = try decoder.heartRateRecords(from: try await client.fitFile(activityID: activity.activityId))
             batch.heartRates += records.map {
-                HeartRateSample(
-                    ref: SourceRef(source: .garminAPI, recordID: "\(activity.activityId)-\(Int($0.timestamp.timeIntervalSince1970))"),
-                    timestamp: $0.timestamp, bpm: $0.bpm, context: .workout, sourceBundleID: "com.garmin.connect.api"
-                )
+                HeartRateSample(seriesSource: .garminAPI, bundleID: "com.garmin.connect.api", timestamp: $0.timestamp, bpm: $0.bpm, context: .workout)
             }
         }
         return ImportResult(batch: batch, anchor: SyncAnchor(lastSync: syncTime))
