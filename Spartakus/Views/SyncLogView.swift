@@ -1,6 +1,6 @@
 import SpartakusStore
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// The last sync runs on this device: why each started, how long its parts took and what it moved.
 struct SyncLogView: View {

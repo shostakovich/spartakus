@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import OSLog
 import SpartakusStore
-import StrainCore
+import SpartakusCore
 
 @Observable
 @MainActor
@@ -21,7 +21,7 @@ final class AppModel {
     private(set) var dashboard: Dashboard?
     private(set) var activeEnergy: Double?
     private(set) var loadSeries: [TrainingLoadPoint] = []
-    private(set) var dailyStrain: [LocalDate: Double] = [:]
+    private(set) var dailyExertion: [LocalDate: Double] = [:]
     private(set) var weeklyGoal: WeeklyLoadGoal?
     private(set) var isSyncing = false
     private(set) var lastSync: Date?
@@ -634,7 +634,7 @@ final class AppModel {
                 .sorted { ($0.ref.source == .otherHealthKit ? 0 : 1) < ($1.ref.source == .otherHealthKit ? 0 : 1) }
                 .compactMap(\.activeEnergyKcal).first
             let stored = try await store.dailyLoads()
-            dailyStrain = Dictionary(stored.map { ($0.load.day, $0.strain) }, uniquingKeysWith: { _, last in last })
+            dailyExertion = Dictionary(stored.map { ($0.load.day, $0.exertion) }, uniquingKeysWith: { _, last in last })
             let calculator = TrainingLoadCalculator(config: engine.settings.load)
             loadSeries = calculator.series(stored.map(\.load), through: today)
             weeklyGoal = calculator.weeklyGoal(loadSeries, today: today)

@@ -1,6 +1,6 @@
 import Foundation
 import GRDB
-import StrainCore
+import SpartakusCore
 
 extension LocalStore {
     // MARK: Source records
@@ -69,24 +69,26 @@ extension LocalStore {
     // MARK: Derived values
 
     /// Bumped when cached days need a new pass (`hasDerivedMetrics`).
-    /// 2: strain and zones from every heart-rate sample instead of minutes.
-    static let derivedVersion = 2
+    /// 2: exertion and zones from every heart-rate sample instead of minutes.
+    /// 3: exertion from 0 to 100.
+    /// 4: trainings store it as `exertion`.
+    static let derivedVersion = 4
 
-    public func dailyLoads() async throws -> [(load: DailyLoad, strain: Double)] {
-        try await read { db in try Self.dailyLoads(db).map { ($0.load, $0.strain) } }
+    public func dailyLoads() async throws -> [(load: DailyLoad, exertion: Double)] {
+        try await read { db in try Self.dailyLoads(db).map { ($0.load, $0.exertion) } }
     }
 
     struct StoredLoad: Sendable {
         var load: DailyLoad
-        var strain: Double
+        var exertion: Double
         var nadir: NightNadir?
     }
 
     static func dailyLoads(_ db: Database) throws -> [StoredLoad] {
-        try Row.fetchAll(db, sql: "SELECT day, trimp, strain, nadir FROM daily_load ORDER BY day").compactMap { row in
+        try Row.fetchAll(db, sql: "SELECT day, trimp, exertion, nadir FROM daily_load ORDER BY day").compactMap { row in
             guard let day = LocalDate(isoString: row["day"]) else { return nil }
             let nadir: Data? = row["nadir"]
-            return StoredLoad(load: DailyLoad(day: day, trimp: row["trimp"]), strain: row["strain"],
+            return StoredLoad(load: DailyLoad(day: day, trimp: row["trimp"]), exertion: row["exertion"],
                               nadir: nadir.flatMap { Payload.decode(NightNadir.self, $0) })
         }
     }
@@ -104,7 +106,9 @@ extension LocalStore {
     /// False until every cached day was computed by the current version.
     public func hasDerivedMetrics() async throws -> Bool {
         try await read { db in
-            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM daily_load WHERE version < ?", arguments: [Self.derivedVersion]) == 0
+            try ["daily_load", "training"].allSatisfy { table in
+                try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table) WHERE version < ?", arguments: [Self.derivedVersion]) == 0
+            }
         }
     }
 
@@ -282,15 +286,15 @@ struct DerivedAccess: DerivedStoreAccess {
         let day = derived.day.description
         try db.execute(sql: "DELETE FROM daily_load WHERE day = ?", arguments: [day])
         if let load = derived.load {
-            try db.execute(sql: "INSERT INTO daily_load (day, trimp, strain, peaks, nadir, maxHeartRate, version) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                           arguments: [day, load.trimp, load.strain, try Payload.encode(load.peaks), try load.nadir.map(Payload.encode),
+            try db.execute(sql: "INSERT INTO daily_load (day, trimp, exertion, peaks, nadir, maxHeartRate, version) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                           arguments: [day, load.trimp, load.exertion, try Payload.encode(load.peaks), try load.nadir.map(Payload.encode),
                                        derived.maxHeartRate, LocalStore.derivedVersion])
         }
         try db.execute(sql: "DELETE FROM training WHERE day = ?", arguments: [day])
         for training in derived.trainings {
-            try db.execute(sql: "INSERT OR REPLACE INTO training (id, day, start, peak, maxHeartRate, payload) VALUES (?, ?, ?, ?, ?, ?)",
+            try db.execute(sql: "INSERT OR REPLACE INTO training (id, day, start, peak, maxHeartRate, payload, version) VALUES (?, ?, ?, ?, ?, ?, ?)",
                            arguments: [training.id, training.day.description, training.start.timeIntervalSince1970, training.peakHeartRate,
-                                       derived.maxHeartRate, try Payload.encode(training)])
+                                       derived.maxHeartRate, try Payload.encode(training), LocalStore.derivedVersion])
         }
     }
 }

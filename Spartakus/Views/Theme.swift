@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 #if os(iOS)
 import UIKit
 #else
@@ -20,8 +20,8 @@ extension Color {
         #endif
     }
 
-    static let strainText = Color(light: 0x1F5FD0, dark: 0x6FA6FF)
-    static let strainLight = Color(light: 0x6FA6FF, dark: 0x6FA6FF)
+    static let exertionText = Color(light: 0x1F5FD0, dark: 0x6FA6FF)
+    static let exertionLight = Color(light: 0x6FA6FF, dark: 0x6FA6FF)
     static let sleepText = Color(light: 0x5B3FC4, dark: 0xC2A8FF)
     static let sleepSoft = Color(light: 0x4A3A8C, dark: 0xD7CCFF)
     static let sleepLight = Color(light: 0xB9A2FF, dark: 0xC9B3FF)
@@ -62,11 +62,11 @@ extension Color {
 
 // MARK: Chart roles
 
-/// Charts draw from these roles only. The three measures (Recovery's zones, Strain, Schlaf) and harm and help are
+/// Charts draw from these roles only. The three measures (Tagesform's zones, Beanspruchung, Schlaf) and harm and help are
 /// reserved: no chart uses them for anything else.
 extension Color {
-    /// Heart-rate zones 1 to 5: Strain blue in five steps, light to deep (dim to bright in the dark). Zones are
-    /// intensity, so they read as an order, and they are what Strain is made of. Validated as an ordinal ramp on
+    /// Heart-rate zones 1 to 5: Beanspruchung blue in five steps, light to deep (dim to bright in the dark). Zones are
+    /// intensity, so they read as an order, and they are what Beanspruchung is made of. Validated as an ordinal ramp on
     /// the card in both appearances and on the Mac.
     static func zone(_ zone: Int) -> Color {
         switch zone {
@@ -264,7 +264,7 @@ struct MetricRing<Center: View>: View {
     var lineWidth: CGFloat = 11
     /// Hatched zone, fractions of the ring.
     var target: ClosedRange<Double>?
-    var targetColor: Color = .strain
+    var targetColor: Color = .exertion
     @ViewBuilder var center: Center
 
     var body: some View {

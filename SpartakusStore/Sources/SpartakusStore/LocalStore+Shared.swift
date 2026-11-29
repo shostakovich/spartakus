@@ -1,6 +1,6 @@
 import Foundation
 import GRDB
-import StrainCore
+import SpartakusCore
 
 /// What every device writes and shares through iCloud key-value storage: the journal, goals and the override log.
 /// None of it can be imported again, so merges only ever add.

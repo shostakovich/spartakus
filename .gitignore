@@ -1,6 +1,6 @@
 .build/
-StrainCore/.build/
-StrainCore/.swiftpm/
+SpartakusCore/.build/
+SpartakusCore/.swiftpm/
 xcuserdata/
 *.xcuserstate
 .DS_Store

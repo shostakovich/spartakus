@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Tags for one day. Auto tags are pre-checked and can be turned off; manual tags count from saving on,
 /// unpicked ones as "no".
@@ -82,7 +82,7 @@ struct JournalSheet: View {
             Text(day == model.today.adding(days: -1) ? "Was war gestern?" : "Was war am \(Format.weekday(day))?")
                 .font(.title2.bold())
             if let recovery = morningRecovery {
-                Text("Vergleich mit \(day == model.today.adding(days: -1) ? "heutiger" : "der") Recovery: \(recovery) %")
+                Text("Vergleich mit \(day == model.today.adding(days: -1) ? "heutiger" : "der") Tagesform: \(recovery) %")
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }

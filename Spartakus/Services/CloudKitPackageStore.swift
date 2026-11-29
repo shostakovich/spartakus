@@ -1,6 +1,6 @@
 import CloudKit
 import Foundation
-import StrainCore
+import SpartakusCore
 
 /// Day packages and tracks in the private CloudKit database, in a custom zone so changes can be fetched
 /// incrementally with a server change token.

@@ -1,7 +1,7 @@
 import CoreLocation
 import Foundation
 import HealthKit
-import StrainCore
+import SpartakusCore
 
 /// Workouts and heart rate use anchored queries (incremental, with deletions). Sleep, HRV, resting HR and
 /// active energy are derived per night/day, so they are re-read for a trailing window and replaced.

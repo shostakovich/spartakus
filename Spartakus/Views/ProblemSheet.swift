@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// A failed action in words: the Igel shrugs, one sentence says what happened, one what to do. The raw text is
 /// under Details.

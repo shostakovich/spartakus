@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Max HR source, resting HR and zones. In a medication phase the values belong to that phase,
 /// otherwise to the profile.
@@ -54,7 +54,7 @@ struct HeartRateSettingsView: View {
         } header: {
             Text("Maximale Herzfrequenz")
         } footer: {
-            Text(phase == nil ? "Bestimmt Zonen und Strain." : "Ändert sich der Wert, rechnet die App Strain und Last ab Phasenbeginn neu.")
+            Text(phase == nil ? "Bestimmt Zonen und Beanspruchung." : "Ändert sich der Wert, rechnet die App Beanspruchung und Last ab Phasenbeginn neu.")
         }
     }
 

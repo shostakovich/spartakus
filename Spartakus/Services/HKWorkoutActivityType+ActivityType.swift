@@ -1,5 +1,5 @@
 import HealthKit
-import StrainCore
+import SpartakusCore
 
 extension HKWorkoutActivityType {
     var activityType: ActivityType {

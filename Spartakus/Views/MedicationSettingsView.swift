@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct MedicationSettingsView: View {
     @Environment(AppModel.self) private var model
@@ -16,7 +16,7 @@ struct MedicationSettingsView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Image(systemName: "pills").font(.title).foregroundStyle(Color.medication)
                         Text("Keine Medikation eingetragen").font(.headline)
-                        Text("Manche Medikamente, etwa Betablocker, senken den Puls. Trägst du sie hier ein, rechnet Spartakus Zonen, Strain und Recovery passend zu jeder Phase.")
+                        Text("Manche Medikamente, etwa Betablocker, senken den Puls. Trägst du sie hier ein, rechnet Spartakus Zonen, Beanspruchung und Tagesform passend zu jeder Phase.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button("Medikation hinzufügen") { addPhase() }
                             .buttonStyle(.borderedProminent)
@@ -40,7 +40,7 @@ struct MedicationSettingsView: View {
                 } header: {
                     Text("Phasen")
                 } footer: {
-                    Text("Vor dem \(Format.date(phases.last!.start)): ohne Medikation. Jeder Wechsel startet eine eigene Grundlinie für Recovery und Ruhepuls. Bis \(model.settings.metrics.recovery.calibrationNights) Nächte beisammen sind, zeigt die App „Kalibrierung“ statt einer falschen Zahl.")
+                    Text("Vor dem \(Format.date(phases.last!.start)): ohne Medikation. Jeder Wechsel startet eine eigene Grundlinie für Tagesform und Ruhepuls. Bis \(model.settings.metrics.recovery.calibrationNights) Nächte beisammen sind, zeigt die App „Kalibrierung“ statt einer falschen Zahl.")
                 }
 
                 if phases.contains(where: \.isBetaBlocker) {

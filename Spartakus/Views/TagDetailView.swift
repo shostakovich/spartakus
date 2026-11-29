@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TagDetailView: View {
     let tag: TagKey
@@ -48,7 +48,7 @@ struct TagDetailContent: View {
 
     private var footnote: String {
         let first = tag.isAuto ? "Verglichen werden alle Tage mit Daten." : "Verglichen werden bestätigte Journal-Tage."
-        return "\(first) Recovery ist bereits um deine Medikationsphase bereinigt. Ein Zusammenhang ist keine Ursache."
+        return "\(first) Die Tagesform ist bereits um deine Medikationsphase bereinigt. Ein Zusammenhang ist keine Ursache."
     }
 
     // MARK: Header
@@ -86,7 +86,7 @@ struct TagDetailContent: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(Format.signedInt(difference)).heroNumber(44)
                                 .foregroundStyle(impact.status == .clear ? Color.effectText(difference) : .secondary)
-                            Text("Recovery\u{2011}Punkte").font(.title3.weight(.semibold))
+                            Text("Tagesform\u{2011}Punkte").font(.title3.weight(.semibold))
                         }
                     }
                     Group {
@@ -123,7 +123,7 @@ struct TagDetailContent: View {
     private func distribution(_ impact: TagImpact, insights: JournalInsights) -> some View {
         let (with, without) = values(insights)
         return Panel {
-            Text("Recovery am Morgen danach").font(.headline)
+            Text("Tagesform am Morgen danach").font(.headline)
             if let meanWith = impact.meanWith, let meanWithout = impact.meanWithout {
                 Text("Mit \(name) im Schnitt \(Int(meanWith.rounded())) % statt \(Int(meanWithout.rounded())) %.").font(.subheadline).foregroundStyle(.secondary)
             }

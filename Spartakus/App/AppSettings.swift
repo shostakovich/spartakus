@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import StrainCore
+import SpartakusCore
 #if canImport(UIKit)
 import UIKit
 #endif

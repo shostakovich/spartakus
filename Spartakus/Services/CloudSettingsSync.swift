@@ -1,5 +1,5 @@
 import Foundation
-import StrainCore
+import SpartakusCore
 
 /// Small shared state over iCloud key-value storage: the metrics settings (last writer wins), the log
 /// of manual merge/split overrides (merged by id on every device), the journal (merged per day,

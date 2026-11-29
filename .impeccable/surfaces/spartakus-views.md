@@ -14,7 +14,7 @@ for the journal, find the one answer each screen is for without reading explanat
 
 Untouched: navigation and controls are the system's. Unresolved: the Igel's name. His pictures are still to be made
 after `design/igel/README.md`; the greeting uses a crop of the app icon until then. Resolved 2026-11-28: medication phases are neutral grey and
-hatched; heart-rate zones are Strain blue in five steps.
+hatched; heart-rate zones are Beanspruchung blue in five steps.
 
 ## Direction contract
 
@@ -25,7 +25,7 @@ clean sein. Zu viel ist nicht gewünscht."
 
 OWN-WORLD: a terry-cream ground (the system's dark ground in the dark appearance), white cards with 22 pt corners and
 no shadow, SF Rounded for titles, sentences and every number, the tint Himbeer from the headband for everything
-tappable, Recovery green, Strain blue and Schlaf violet as flat bands. The one signature: two fine light stripes
+tappable, Tagesform green, Beanspruchung blue and Schlaf violet as flat bands. The one signature: two fine light stripes
 run along the filled part of every ring and of the target bar, like the stripes of a sweatband. No stitching, no
 texture, no second ornament.
 

@@ -1,5 +1,5 @@
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 /// Adds or edits a goal: measure, category or sport, target value and period, with today's progress as a preview.
 struct GoalEditSheet: View {

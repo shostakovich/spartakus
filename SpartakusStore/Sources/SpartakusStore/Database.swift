@@ -122,6 +122,17 @@ public enum AppDatabase {
                 t.primaryKey("workout", .text)
             }
         }
+        migrator.registerMigration("v5-training-version") { db in
+            // Days before all-day heart rate have trainings but no daily load to carry the version.
+            try db.alter(table: "training") { t in
+                t.add(column: "version", .integer).notNull().defaults(to: 0)
+            }
+        }
+        migrator.registerMigration("v6-exertion") { db in
+            try db.alter(table: "daily_load") { t in
+                t.rename(column: "strain", to: "exertion")
+            }
+        }
         return migrator
     }
 }

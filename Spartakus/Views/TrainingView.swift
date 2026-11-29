@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TrainingView: View {
     @Environment(AppModel.self) private var model
@@ -170,7 +170,7 @@ struct TrainingView: View {
                         .lineStyle(StrokeStyle(lineWidth: 2.5))
                 }
             }
-            .chartForegroundStyleScale(domain: [currentLabel] + [previousLabel].compactMap { $0 }, range: [Color.strain, Color.gray])
+            .chartForegroundStyleScale(domain: [currentLabel] + [previousLabel].compactMap { $0 }, range: [Color.exertion, Color.gray])
             .chartXScale(domain: comparison.windows.current.start.date...comparison.windows.current.end.adding(days: 1).date)
             .chartXAxis {
                 if period == .allTime {
@@ -371,6 +371,12 @@ struct TrainingView: View {
                 Text("Keine Trainings in diesem Zeitraum.")
                     .font(.subheadline).foregroundStyle(.secondary)
                     .padding([.horizontal, .bottom], 16)
+            } else {
+                // Names the column of numbers once; the word is too long to repeat in every row.
+                Text("Beanspruchung").font(.caption2).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, 16)
+                    .accessibilityHidden(true)
             }
             LazyVStack(spacing: 0) {
                 ForEach(Array(comparison.trainings.enumerated()), id: \.element.id) { offset, training in
@@ -430,11 +436,9 @@ private struct TrainingRow: View {
             }
             Spacer()
             if !stacked { Text(details).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(Format.strain(training.strain)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
-                Text("Strain").font(.caption2).foregroundStyle(.secondary)
-            }
-            .frame(minWidth: 36, alignment: .trailing)
+            Text(Format.exertion(training.exertion)).font(.subheadline.bold()).fontDesign(.rounded).monospacedDigit()
+                .frame(minWidth: 36, alignment: .trailing)
+                .accessibilityLabel("Beanspruchung \(Format.exertion(training.exertion))")
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 16)
@@ -544,7 +548,7 @@ extension Format {
     }
 }
 
-/// The way to Trainingsbelastung, with its numbers in Strain: in Training and behind the Strain ring.
+/// The way to Trainingsbelastung, with its numbers in Beanspruchung: in Training and behind the Beanspruchung ring.
 struct TrainingLoadLink: View {
     @Environment(AppModel.self) private var model
 
@@ -562,12 +566,11 @@ struct TrainingLoadLink: View {
         .buttonStyle(.plain)
     }
 
-    /// The same numbers as on the Trainingsbelastung page: fitness and fatigue in Strain.
+    /// The same numbers as on the Trainingsbelastung page: fitness and fatigue in Beanspruchung.
     private var summary: String {
         guard let point = model.loadSeries.last else { return "Noch kein Verlauf." }
-        let scale = model.settings.metrics.scale
-        let fitness = scale.strain(fromTRIMP: point.ctl), fatigue = scale.strain(fromTRIMP: point.atl)
-        var parts = ["Fitness \(Format.strain(fitness))", "Ermüdung \(Format.strain(fatigue))", "Form \(Format.minus(Format.signed(fitness - fatigue)))"]
+        let shape = LoadShape(point)
+        var parts = ["Fitness \(Format.exertion(shape.fitness))", "Ermüdung \(Format.exertion(shape.fatigue))", "Form \(shape.formText)"]
         if let goal = model.weeklyGoal { parts.append("Belastungsziel \(Int((goal.progress * 100).rounded())) %") }
         return parts.joined(separator: " · ")
     }

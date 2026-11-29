@@ -1,6 +1,6 @@
 import Charts
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct TrendsView: View {
     @Environment(AppModel.self) private var model
@@ -62,7 +62,7 @@ struct TrendsView: View {
     }
 
     private var journalSummary: String {
-        guard let insights = model.journalInsights else { return "Welche Tags mit deiner Recovery zusammenhängen" }
+        guard let insights = model.journalInsights else { return "Welche Tags mit deiner Tagesform zusammenhängen" }
         let clear = insights.impacts[.recovery]?.filter { $0.status == .clear }.count ?? 0
         return "\(insights.journalDays) Journal-Tage · \(clear) eindeutige Zusammenhänge"
     }

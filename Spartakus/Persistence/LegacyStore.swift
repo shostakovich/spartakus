@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 import SpartakusStore
-import StrainCore
+import SpartakusCore
 import SwiftData
 
 /// The SwiftData store of versions before the SQLite database. Everything imported can be imported again; the

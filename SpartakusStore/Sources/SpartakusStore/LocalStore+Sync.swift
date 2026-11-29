@@ -1,6 +1,6 @@
 import Foundation
 import GRDB
-import StrainCore
+import SpartakusCore
 
 extension LocalStore: CanonicalStore {
     public func anchor(for importerID: String) async throws -> SyncAnchor? {

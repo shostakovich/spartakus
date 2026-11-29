@@ -1,7 +1,7 @@
 import Charts
 import MapKit
 import SwiftUI
-import StrainCore
+import SpartakusCore
 
 struct WorkoutDetailView: View {
     @Environment(AppModel.self) private var model
@@ -52,13 +52,13 @@ struct WorkoutDetailView: View {
         if let cluster = detail?.summary.cluster { track = await model.track(of: cluster) }
     }
 
-    /// What the training did, before any number: Strain first, then where the heart spent the time.
+    /// What the training did, before any number: Beanspruchung first, then where the heart spent the time.
     private func lead(_ detail: WorkoutDetail) -> some View {
         let training = detail.summary.training
         return Panel(spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(Format.strain(training.strain)).heroNumber(34)
-                Text("Strain").font(.headline).foregroundStyle(.secondary)
+                Text(Format.exertion(training.exertion)).heroNumber(34)
+                Text("Beanspruchung").font(.headline).foregroundStyle(.secondary)
             }
             Text(zoneSentence(detail)).font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -70,9 +70,9 @@ struct WorkoutDetailView: View {
     private func zoneSentence(_ detail: WorkoutDetail) -> String {
         let training = detail.summary.training
         let span = "\(Format.time(training.start))–\(Format.time(training.end))"
-        let seconds = detail.summary.strain.secondsInZone
+        let seconds = detail.summary.exertion.secondsInZone
         guard let main = seconds.filter({ $0.key >= 1 && $0.value > 0 }).max(by: { $0.value < $1.value }) else {
-            return detail.heartRate.isEmpty ? "\(span) · ohne Herzfrequenz, Strain nur geschätzt." : "\(span) · meist unter Zone 1."
+            return detail.heartRate.isEmpty ? "\(span) · ohne Herzfrequenz, Beanspruchung nur geschätzt." : "\(span) · meist unter Zone 1."
         }
         return "\(span) · überwiegend Zone \(main.key) (\(Format.duration(main.value)))."
     }
@@ -119,7 +119,7 @@ struct WorkoutDetailView: View {
             Divider().padding(.vertical, 2)
             zoneRows(detail)
             if !detail.heartRate.isEmpty {
-                Text("Aus Zeit und Puls in den Zonen ergibt sich die Anstrengung \(Int(detail.summary.training.effort.rounded())), das sind \(Format.strain(detail.summary.training.strain)) Strain.")
+                Text("Aus Zeit und Puls in den Zonen ergibt sich die Anstrengung \(Int(detail.summary.training.effort.rounded())), das ist eine Beanspruchung von \(Format.exertion(detail.summary.training.exertion)).")
                     .font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -127,7 +127,7 @@ struct WorkoutDetailView: View {
     }
 
     private func zoneRows(_ detail: WorkoutDetail) -> some View {
-        let seconds = detail.summary.strain.secondsInZone
+        let seconds = detail.summary.exertion.secondsInZone
         let total = max(1, seconds.values.reduce(0, +))
         let below = seconds[0] ?? 0
         return VStack(spacing: 8) {
