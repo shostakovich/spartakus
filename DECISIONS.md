@@ -176,17 +176,20 @@ in the CloudKit console.
 
 ## 11. Beanspruchung runs from 0 to 100 on the same curve, with round steps of its own
 
-**Context.** The day value was called Strain and ran from 0 to 21, with targets and tags at 10, 14 and 18. Name,
-scale and steps together were recognisably WHOOP's, and the app is not meant to be a copy of one model.
+**Context.** The day value was called Strain and ran from 0 to 21, with targets and tags at 10, 14 and 18. Name, scale
+and steps together were recognisably WHOOP's, and the app is not meant to be a copy of one model.
 
-**Decision.** The value is called Beanspruchung in the interface (and Recovery is called Tagesform) and runs from 0
-to 100: `100 · (1 − e^(−TRIMP / k))` with the unchanged k = 250 / ln 7, so a day keeps its place on the curve. The
-steps are round numbers of their own instead of converted ones: targets 65–85 (green), 50–65 (yellow), 20–45 (red)
-and 40–55 (no score), Hohe Beanspruchung from 65, Ruhetag below 30, 0.18 min of sleep per point, and the curve of
-Aktivität vom Vortag in tens. The scale is fixed in the code; the reference pair in `MetricsSettings` is gone.
-Showing effort alone, without a bounded value, was rejected: sleep need, Tagesform and tags reckon in points.
+**Decision.** The value is called Beanspruchung in the interface (and Recovery is called Tagesform), `exertion` in the
+code, and the package `SpartakusCore`; decisions 1 to 10 keep the names of their time. It runs from 0 to 100: `100 ·
+(1 − e^(−TRIMP / k))` with the unchanged k = 250 / ln 7, so a day keeps its place on the curve. The steps are round
+numbers of their own instead of converted ones: targets 65–85 (green), 50–65 (yellow), 20–45 (red) and 40–55 (no
+score), Hohe Beanspruchung from 65, Ruhetag below 30, 0.18 min of sleep per point, and the curve of Aktivität vom
+Vortag in tens. The scale is fixed in the code; the reference pair in `MetricsSettings` is gone. Showing effort alone,
+without a bounded value, was rejected: sleep need, Tagesform and tags reckon in points.
 
-**Consequences.** Every cached day and training is computed once more (derived version 3; trainings carry the
-version too, so days without a daily load are found). Because the steps were rounded, a few past tags and Tagesform
-values shift: 14 would have been 67, not 65. The constant in decision 1 (0.85 min per point) is now 0.18. The
-interface shows the value rounded down, so 64.6 reads 64 and is below a target of 65.
+**Consequences.** Every cached day and training is computed once more (derived version 4; trainings carry the version
+too, so days without a daily load are found). Three stored names keep the old word: the raw value of the auto tag
+`highStrain`, the attribute of the old SwiftData model and the column the first migration creates. Because the steps
+were rounded, a few past tags and Tagesform values shift: 14 would have been 67, not 65. The constant in decision 1
+(0.85 min per point) is now 0.18. The interface shows the value rounded down, so 64.6 reads 64 and is below a target
+of 65.

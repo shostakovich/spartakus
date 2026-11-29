@@ -246,7 +246,9 @@ else is striped.
 
 - **`RecoveryRing`**: the recovery ring of Heute and of the Tagesform page, including calibration and no data.
 - Three rings stand in one row on Heute, 104 pt on the phone and 120 pt in the wide layout. Each ring opens its
-  detail: Tagesform, Beanspruchung (the Ziel-Beanspruchung bar, the day's trainings, the way to Trainingsbelastung) and Schlaf.
+  detail: Tagesform, Beanspruchung (the Ziel-Beanspruchung bar, the day's trainings, the way to Trainingsbelastung)
+  and Schlaf. The rings keep their size, so their titles keep one line: they stop growing at xLarge and may shrink
+  to 80 %, or "Beanspruchung" would break.
 - **Each number once on Heute.** The bedtime is in its card and not in the factual sentence; the Beanspruchung target is
   in the ring and behind it; "Was heute zählt" lists only contributors that cost points.
 
@@ -276,7 +278,8 @@ else is striped.
 - **`Panel`**: the one card, with `PanelHeader` (title left, detail right, one baseline).
 - **`MetricTile`**: label, one value, a detail line; a `dot` shows the colour the value has in a chart nearby.
 - Rows that lead somewhere carry a tertiary chevron. A single one is a card of its own; a list of them (the
-  training history) is one `Panel` with inset dividers.
+  training history) is one `Panel` with inset dividers. A number every row of a list carries is named once above
+  its column (Beanspruchung in the training history), not in every row.
 - No card inside a card.
 
 ### Chips, buttons, navigation

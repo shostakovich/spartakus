@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 import SpartakusCore
 @testable import SpartakusStore
@@ -188,6 +189,49 @@ struct LocalStoreTests {
             try await store.write { db in try db.execute(sql: "UPDATE \(table) SET version = version + 1 WHERE version < \(LocalStore.derivedVersion)") }
             #expect(try await store.hasDerivedMetrics())
         }
+    }
+
+    @Test func aDailyLoadFromBeforeTheRenameSurvivesTheMigrationAndAsksForANewPass() async throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrator.migrate(queue, upTo: "v4-track-deletions")
+        try await queue.write { db in
+            try db.execute(sql: "INSERT INTO daily_load (day, trimp, strain, peaks, maxHeartRate, version) VALUES ('2026-11-20', 120, 12.7, x'5b5d', 180, 2)")
+            try db.execute(sql: "INSERT INTO training (id, day, start, maxHeartRate, payload) VALUES ('ride', '2026-11-19', 0, 180, x'7b7d')")
+        }
+
+        try AppDatabase.migrator.migrate(queue)
+        let store = LocalStore(writer: queue, timeZone: utc)
+
+        let loads = try await store.dailyLoads()
+        #expect(loads.map(\.exertion) == [12.7])
+        #expect(loads.map(\.load.trimp) == [120])
+        #expect(try await store.hasDerivedMetrics() == false)
+        #expect(try await store.allTrainings().isEmpty)
+    }
+
+    @Test func trainingsStoredUnderTheOldNameComeBackWithOneFullPass() async throws {
+        let now = date("2026-11-28T11:30:00Z")
+        let demo = DemoData(now: now, timeZone: berlin)
+        let engine = MetricsEngine(settings: demo.settings, timeZone: berlin)
+        let store = try LocalStore.inMemory(timeZone: berlin)
+        _ = try await store.apply(demo.batch, anchor: SyncAnchor(), importerID: "demo")
+        let days = Set(LocalDate.range(try #require(try await store.earliestDataDay()), through: LocalDate(now, in: berlin)))
+        _ = try await store.recomputeLoads(days: try await store.recomputeLoads(days: days, engine: engine), engine: engine)
+        let trainings = try await store.allTrainings()
+        let loads = try await store.dailyLoads().map(\.exertion)
+
+        try await store.write { db in
+            try db.execute(sql: #"UPDATE training SET version = 0, payload = CAST(replace(CAST(payload AS TEXT), '"exertion":', '"strain":') AS BLOB)"#)
+            try db.execute(sql: "UPDATE daily_load SET version = 2, exertion = exertion * 0.21")
+        }
+        #expect(try await store.allTrainings().isEmpty)
+        #expect(try await store.hasDerivedMetrics() == false)
+
+        _ = try await store.recomputeLoads(days: days, engine: engine)
+
+        #expect(try await store.hasDerivedMetrics())
+        #expect(try await store.allTrainings() == trainings)
+        #expect(try await store.dailyLoads().map(\.exertion) == loads)
     }
 
     @Test func dayPackagesFromTheStoreMatchThoseFromTheImportedRecords() async throws {
