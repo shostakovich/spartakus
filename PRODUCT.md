@@ -42,7 +42,8 @@ computed on the user's own devices from sources they already own.
 
 ## Capabilities and Constraints
 
-- SwiftUI, Swift 6, iOS 18+ and macOS 15+, one multiplatform target, no third-party dependencies.
+- SwiftUI, Swift 6, iOS 18+ and macOS 15+, one multiplatform target. One third-party dependency: GRDB for the
+  local SQLite database (`DECISIONS.md`, 9).
 - The Mac is a native target with its own sidebar layout. Impeccable's platform field has no value for macOS;
   `ios` is recorded, and every design step covers iPhone, iPad and Mac (Robert: "Bitte auch Mac und iPad OS
   berücksichtigen").

@@ -38,7 +38,8 @@ override log already syncs through `NSUbiquitousKeyValueStore` and merges by id.
 
 **Decision.** The journal is one JSON value in iCloud key-value storage (`journal`): entries per day and the
 custom tags. Every device merges what it has with the remote value: per day the entry with the later
-`modifiedAt` wins, custom tags merge by id the same way. SwiftData keeps the local copy. No CloudKit records.
+`modifiedAt` wins, custom tags merge by id the same way. The local database keeps the local copy. No CloudKit
+records.
 
 **Consequences.** Any device can write, there is no schema to deploy and conflicts resolve deterministically. Two
 devices editing the same day at the same time lose one edit (last writer wins per day), which is acceptable for a
@@ -104,3 +105,71 @@ else at a reference point of the time zone. Indoor trainings never count.
 and trainings. An outdoor training counts as fully outside in daylight even under clouds, in a forest or in a
 tunnel, and twilight never counts. A training without its own route can be located wrongly when travelling, and
 the time zone's reference point can be hundreds of kilometres off, which shifts sunset by minutes.
+
+## 8. Max heart rate comes from held peaks of fine trainings, estimated per day
+
+**Context.** The max heart rate from workouts was the 90th percentile of each workout's highest minute mean, over
+the whole medication segment, and only for days with all-day heart rate (about 120 days). A minute mean flattens
+every interval, so the estimate sat well below the real maximum and moved zones and strain with it. Health
+records trainings every few seconds; only old trainings and day packages were condensed to minutes.
+
+**Decision.** A training's peak is the highest heart rate one source held for 10 s (`WorkoutPeakFinder`), counted
+only for sources that record at least every 10 s inside the training. A rise of more than 25 bpm within 5 s into
+the peak marks a sensor artefact and drops that candidate; when two fine sources of one training disagree by more
+than 15 bpm, the lower peak counts. A day's estimate is the k-th highest peak of the 730 days up to it in its
+medication segment, k = 2 + n / 50, from 8 peaks on; days before the segment's first estimate use it, days after a
+long break keep the last one, and without any the previous phase or the formula bridges as before. A day's own
+peaks count, so peaks come before bounds and strain. Every training stores its peak and every day the max heart
+rate it was computed with; a changed peak recomputes exactly the days whose estimate it moves, in the background
+only when the app is next in the foreground or on power. Constants live in `MaxHeartRateConfig`, not persisted.
+
+Strain and zones are computed from every sample of the source chosen per minute instead of the minute's mean, since
+day packages carry the samples to every device (decision 10); the night's lowest heart rate and its curve keep the
+minute mean.
+
+**Consequences.** Max heart rate, zones, strain and load change once for every day where the source is "Aus
+Workouts" (the default in medication phases; outside them the default stays the formula). Peaks of trainings
+recorded only once a minute (old Garmin data through Health, the Oura API) don't count, so a history of only such
+trainings keeps the fallback. Cadence lock that lasts minutes is not caught by the 10 s rule; the rank and the
+plausibility checks are what keep it out. Trainings backfilled before fine heart rate was kept have no peak until
+their history is fetched again.
+
+## 9. The local data lives in SQLite through GRDB, heart rate as one series per day and source
+
+**Context.** SwiftData kept one row per heart-rate sample with a unique string key, turned every row into a
+tracked object, and ran everything on one serial executor, so the screen waited behind the sync. A sync stored
+hundreds of thousands of objects and read thousands per recomputed day. Heart rate at full resolution and GPS
+tracks would multiply that.
+
+**Decision.** `SpartakusStore`, a package next to StrainCore, keeps the data in SQLite through GRDB (pinned, the
+app's only third-party dependency; StrainCore stays dependency-free). A file uses a pool, so reads don't wait for
+writes. Records keep their JSON next to the columns they are looked up by. Heart rate is one compressed series per
+UTC day, source and app (`HeartRateSeries`), and a sample's identity is its source, app and time to the
+millisecond instead of a HealthKit UUID; Health's UUID-only heart-rate deletions re-read the last seven days.
+Tracks have a table of their own. The recompute of cached days moved into StrainCore (`LoadRecomputer` behind
+`DerivedStoreAccess`). Everything imported is imported again into the new database; the journal, goals and overrides
+are copied once from the old SwiftData store through a copy of its files, checked, and the old files are moved
+aside, never deleted.
+
+**Consequences.** A day of heart rate at five seconds is a few kilobytes and one row; the whole database is tens
+of thousands of rows. The first start after the update imports everything again, the history over hours at night.
+Heart rate Health deletes more than a week back stays until a full resync. The SwiftData models stay in the app
+until every device migrated.
+
+## 10. Day packages version 2 carry every heart-rate sample, in a new zone, with tracks apart
+
+**Context.** Version 1 packages carried one heart-rate value per source and minute, so receivers could not compute
+held peaks or strain from samples, and their days differed from the iPhone's. Empty days got packages too, and
+receivers ignored deleted records and fetched all changes into memory at once.
+
+**Decision.** Version 2 packages carry every sample per source and app as delta-coded numbers (`PackedSeries`).
+They go to a new zone, `Spartakus2`, with its own subscription and change token, so every day is uploaded again
+there; the old zone gets one package of version 2, so an older app reports a newer version instead of going stale.
+A day without data gets no package and a day that lost its data loses it; receivers empty such a day in the time
+zone it came in. Receivers fetch a page at a time and store each page with its token. Each recording's track is a
+`Track` record of its own, uploaded once and removed when its recording goes; receivers fetch changes without the
+points and fetch a track when its training is opened. With samples on every device, strain and zones use every sample everywhere.
+
+**Consequences.** All devices need the update; until then an older receiver shows "newer version". Ten years of
+days go up once more. A package of a busy day is a few hundred kilobytes. The old zone stays until it is deleted
+in the CloudKit console.
