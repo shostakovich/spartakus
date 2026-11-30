@@ -88,4 +88,17 @@ struct MetricsEngineTests {
         #expect(dashboard.bounds.resting == 51)
         #expect((dashboard.target?.range.lowerBound ?? 0) > 0)
     }
+
+    @Test func todaysTrainingDoesNotTurnTheACWRHigh() throws {
+        let nights = (0...40).map { Fixtures.night(.ouraAPI, day.adding(days: -$0).description, hrv: 50 + Double($0 % 4), lowestHR: 50 + Double($0 % 3)) }
+        let loads = (1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
+        let ride = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T06:00:00Z", "2026-11-20T12:00:00Z")
+        let hr = samples(.appleWatch, from: "2026-11-20T06:00:00Z", minutes: 360, every: 5, bpm: 175, prefix: "w")
+
+        let rest = engine.dashboard(day: day, workouts: [], heartRates: [], overrides: [], nights: nights, loads: loads)
+        let riding = engine.dashboard(day: day, workouts: [ride], heartRates: hr, overrides: [], nights: nights, loads: loads)
+
+        #expect(riding.load?.acwrBand == .high)
+        #expect(try #require(riding.target).range == (try #require(rest.target)).range)
+    }
 }

@@ -330,10 +330,13 @@ public struct MetricsEngine: Sendable {
         let segment = schedule.segment(on: day)
         let night = resolved.first { $0.night == day }
 
-        let loadPoint = hasDayValues ? TrainingLoadCalculator(config: settings.load).series(history, through: day).last { $0.day == day } : nil
+        let series = hasDayValues ? TrainingLoadCalculator(config: settings.load).series(history, through: day) : []
+        let loadPoint = series.last { $0.day == day }
+        // Yesterday's ACWR, so the target holds still while the day's trainings come in.
+        let acwr = series.last { $0.day < day }?.acwrBand
 
         let target = dayExertion.map {
-            TargetExertionAdvisor(calculator: exertionCalculator(bounds)).target(recovery: recovery.score?.zone, acwr: loadPoint?.acwrBand, currentExertion: $0.exertion)
+            TargetExertionAdvisor(calculator: exertionCalculator(bounds)).target(recovery: recovery.score?.zone, acwr: acwr, currentExertion: $0.exertion)
         }
 
         return Dashboard(
