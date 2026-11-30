@@ -81,14 +81,8 @@ struct JournalInsightsView: View {
                         HStack(spacing: 10) {
                             // Stacked once the column gets tight, so the header never outgrows the rows.
                             ViewThatFits(in: .horizontal) {
-                                HStack(spacing: 12) {
-                                    LegendDot(color: .harm, text: "niedriger")
-                                    LegendDot(color: .help, text: "höher")
-                                }
-                                VStack(alignment: .leading, spacing: 2) {
-                                    LegendDot(color: .harm, text: "niedriger")
-                                    LegendDot(color: .help, text: "höher")
-                                }
+                                HStack(spacing: 12) { effectDots }
+                                VStack(alignment: .leading, spacing: 2) { effectDots }
                             }
                             .lineLimit(1)
                             Spacer(minLength: 0)
@@ -168,12 +162,18 @@ struct JournalInsightsView: View {
         .labelsHidden()
     }
 
+    /// Red is the worse value: for the resting heart rate that is the higher one.
+    @ViewBuilder
+    private var effectDots: some View {
+        LegendDot(color: .harm, text: metric.higherIsBetter ? "niedriger" : "höher")
+        LegendDot(color: .help, text: metric.higherIsBetter ? "höher" : "niedriger")
+    }
+
     private var legend: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(metric.comparisonTitle)
             HStack(spacing: 14) {
-                LegendDot(color: .harm, text: metric.higherIsBetter ? "niedriger" : "höher")
-                LegendDot(color: .help, text: metric.higherIsBetter ? "höher" : "niedriger")
+                effectDots
                 HStack(spacing: 5) { Circle().strokeBorder(Color.secondary, lineWidth: 2).frame(width: 10, height: 10); Text("unsicher") }
                 HStack(spacing: 5) { Capsule().fill(.secondary.opacity(0.6)).frame(width: 16, height: 3); Text("Bereich") }
             }
