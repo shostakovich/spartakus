@@ -445,7 +445,7 @@ most common HRV metric) against the days without medication, or per calendar yea
 Fitness CTL = 42-day EWMA, Fatigue ATL = 7-day EWMA (λ = 1/N), Form TSB = CTL − ATL.
 ACWR = 7-day / 28-day EWMA (λ = 2/(N+1)), shown after 21 days of history:
 < 0.8 low, 0.8–1.3 sweet spot, 1.3–1.5 caution, > 1.5 high.
-Load target (Belastungsziel) = 7 × CTL (at the start of the week) × 1.05, at least 300 TRIMP.
+Load target (Belastungsziel) = max(7 × CTL at the start of the week, 300 TRIMP) × the course factor.
 
 **Training comparison** (`TrainingComparison`). The Training tab compares the current week (from Monday), month,
 year or all time up to today with the previous period up to the same day; a day the previous period lacks
@@ -470,10 +470,16 @@ times for Berlin), with polar day and night; twilight doesn't count. A training 
 time zone (`TimeZoneReference`: a city for common zones, otherwise the standard offset's longitude). Watch samples
 reaching into a training count with their share inside it. Indoor trainings never count.
 
-**Target exertion.** Recovery sets the base (green 65–85 push, yellow 50–65 hold, red 20–45 recover, calibrating
-40–55). ACWR adjusts it: high → recover (30–50, or 20–40 when red), caution → −10 and no push, low + green → +5.
-The suggestion converts the TRIMP missing to the middle of the range into minutes at the middle of zone 2
-(zone 3 if that would exceed 2 h), e.g. "~45 min Zone 2". Zones are 50/60/70/80/90 % of max HR.
+**Target exertion** (decision 12). The middle is yesterday's fitness (CTL) in TRIMP, at least 300 / 7, × a
+Tagesform factor × the course, converted into Beanspruchung; the target is that ±7 whole points. The Tagesform
+factor compares the day's value with the median of the 28 days before (at least 7 scored, else 85): +1 % per point
+above, up to ×1.3, −2 % per point below, down to ×0.3, ×1 without a score. The course (Kurs, a synced setting):
+Fitter werden ×1.1, Fitness halten ×1, Ruhepause ×0.5. Yesterday's ACWR counts, so a training doesn't move the
+target; a high one caps the course at ×0.5 and turns the day to recovery, like a red Tagesform or the Ruhepause.
+With less than 21 days of load history the fixed ranges stay (green 65–85, yellow 50–65, red 20–45, no score
+40–55), their middle scaled by the course. The suggestion converts the TRIMP missing to the middle of the range
+into minutes at the middle of zone 2 (zone 3 if that would exceed 2 h), e.g. "~45 min Zone 2". Zones are
+50/60/70/80/90 % of max HR.
 
 ## Known limitations
 
@@ -496,7 +502,7 @@ The suggestion converts the TRIMP missing to the middle of the range into minute
   built against the SDK but checked only on a device (*Messwerte*, *Protokoll*).
 - The SwiftData models (`Records.swift`) and `LegacyStore` stay until every device migrated its old store.
 - Settings sync is last writer wins: a device on an older build that changes settings drops the medication
-  phases. Update all devices.
+  phases and the course. Update all devices.
 - Health doesn't tell an app that read access was denied. With routes denied, every HealthKit training looks
   like one without a track: no member wins the distance for its track, an Oura distance then only counts for
   running, walking and hiking, outdoors comes from the indoor flag or the sport's default, and the training has

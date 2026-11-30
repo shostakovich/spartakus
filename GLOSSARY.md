@@ -9,7 +9,7 @@ and what they aim for. Terms are named as in the code; the German name is what t
 - How much a day or a **Training** asked of the body, from 0 to 100, read from its **Effort** on a curve that gets
   harder to climb. A reading, not a sum: two trainings of 40 don't make a day of 80. Not the training load
   (Trainingsbelastung), which is **Effort** over weeks.
-- _Example:_ "A two-hour ride gives a Beanspruchung of 68; on a green day the target is 65–85"
+- _Example:_ "A two-hour ride gives a Beanspruchung of 68; with a usual day of 50 the target is 43–57"
 - _Avoid:_ Strain, Belastung
 
 **Recovery** · _de:_ Tagesform
@@ -58,8 +58,19 @@ and what they aim for. Terms are named as in the code; the German name is what t
 - _Example:_ "15,000 km cycling per year", "3× yoga per week"
 
 **Load target** · _de:_ Belastungsziel
-- The weekly training load the app derives from fitness (`WeeklyLoadGoal`). The user doesn't set it.
+- The weekly training load the app derives from fitness and the **Course** (`WeeklyLoadGoal`). The user doesn't set
+  it.
 - _Avoid:_ Wochenziel, weekly goal
+
+**Target exertion** · _de:_ Ziel-Beanspruchung
+- The range of **Exertion** the app suggests for a day: the usual one from fitness, scaled by the day's **Recovery**
+  against the usual Recovery and by the **Course**. Not a **Goal**, which the user sets.
+
+**Course** · _de:_ Kurs
+- What the user is after for now: Fitter werden, Fitness halten or Ruhepause (`Course`). It scales the **Target
+  exertion** and the **Load target**. Not a **Goal**, and not a medication phase.
+- _Example:_ "On the Ruhepause course the target is half the usual effort"
+- _Avoid:_ Trainingsziel, Phase, Modus
 
 ## Daylight
 

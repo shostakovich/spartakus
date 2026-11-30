@@ -176,6 +176,8 @@ in the CloudKit console.
 
 ## 11. Beanspruchung runs from 0 to 100 on the same curve, with round steps of its own
 
+_Its targets (65–85, 50–65, 20–45, 40–55) are superseded by 12, 2026-11-30; they remain the fallback there._
+
 **Context.** The day value was called Strain and ran from 0 to 21, with targets and tags at 10, 14 and 18. Name, scale
 and steps together were recognisably WHOOP's, and the app is not meant to be a copy of one model.
 
@@ -193,3 +195,26 @@ too, so days without a daily load are found). Three stored names keep the old wo
 were rounded, a few past tags and Tagesform values shift: 14 would have been 67, not 65. The constant in decision 1
 (0.85 min per point) is now 0.18. The interface shows the value rounded down, so 64.6 reads 64 and is below a target
 of 65.
+
+## 12. The target Beanspruchung follows fitness, the Tagesform value and a course the user chooses
+
+**Context.** The target came from the Tagesform zone alone (the fixed ranges of decision 11): 69 and 70 were 15
+points apart, 72 and 98 were the same, and since typical days land at 80–95 (decision 4) it was 65–85 almost every
+day, whatever the user usually does. The user also wants to say whether they are building fitness, holding it or
+taking a break.
+
+**Decision.** The middle of the target is yesterday's fitness (CTL) in effort, at least a day of the smallest weekly
+load target (300 / 7), times a factor of the Tagesform value against the median Tagesform of the 28 days before (at
+least 7 scored, else 85; +1 % per point above, capped at ×1.3; −2 % per point below, floored at ×0.3; no score ×1),
+times the course (Kurs): Fitter werden ×1.1, Fitness halten ×1, Ruhepause ×0.5. It is converted into Beanspruchung
+only then, and the target is that ±7. A red Tagesform, the Ruhepause and a high ACWR of yesterday turn the day to
+recovery; the high ACWR also caps the course at ×0.5, caution and low no longer shift it. With less than 21 days of
+load history the fixed ranges of decision 11 stay, scaled by the course. The weekly load target uses the course
+factor instead of +5 %.
+
+**Consequences.** The target is personal and moves smoothly, but it depends on the history: someone who trained
+little gets a low target until their fitness grows, and "Fitness halten" holds whatever fitness there is. On a fresh
+install without backfill the fitness after 21 days is still warming up, so the target drops when the fixed ranges
+end. The course is a synced setting without a history per day, so past days show the target of today's course, and
+an older app version that rewrites the settings drops it. `TrainingLoadConfig.weeklyProgression` is no longer read
+but still encoded for older versions.
