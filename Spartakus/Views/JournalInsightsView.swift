@@ -72,23 +72,26 @@ struct JournalInsightsView: View {
     /// Mac: list left, the selected tag right.
     private func wide(_ insights: JournalInsights) -> some View {
         let tag = selection ?? strongest(insights)?.tag ?? sections(insights).first?.rows.first?.tag
-        return HStack(alignment: .top, spacing: 16) {
-            ScrollView {
+        let columns = HStack(alignment: .top, spacing: 16) {
+            column {
                 VStack(alignment: .leading, spacing: 12) {
                     subtitle(insights)
                     Panel(spacing: 10) {
                         metricPicker
                         HStack(spacing: 10) {
-                            HStack(spacing: 12) {
-                                LegendDot(color: .harm, text: "niedriger")
-                                LegendDot(color: .help, text: "höher")
+                            // Stacked once the column gets tight, so the header never outgrows the rows.
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 12) { effectDots }
+                                VStack(alignment: .leading, spacing: 2) { effectDots }
                             }
-                            Spacer()
+                            .lineLimit(1)
+                            Spacer(minLength: 0)
                             Text("mit / ohne").frame(width: 58)
-                            axis(width: 172)
+                            axisLabels(width: 172)
                             Color.clear.frame(width: 30, height: 1)
                         }
                         .font(.caption).foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
                         ForEach(sections(insights), id: \.title) { section in
                             Text(section.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
                             ForEach(section.rows, id: \.tag) { impact in
@@ -113,11 +116,26 @@ struct JournalInsightsView: View {
                 .padding(16)
             }
             .frame(maxWidth: .infinity)
-            ScrollView {
+            column {
                 if let tag { TagDetailContent(tag: tag, compact: true).padding(16) }
             }
             .frame(width: 440)
         }
+        #if os(macOS)
+        return ScrollView { columns.frame(maxWidth: 1240).frame(maxWidth: .infinity) }
+        #else
+        return columns
+        #endif
+    }
+
+    /// iPad: each column scrolls on its own. The Mac scrolls the page as a whole, so no scroller stands between the columns.
+    @ViewBuilder
+    private func column(@ViewBuilder _ content: () -> some View) -> some View {
+        #if os(macOS)
+        content()
+        #else
+        ScrollView { content() }
+        #endif
     }
 
     // MARK: Pieces
@@ -144,12 +162,18 @@ struct JournalInsightsView: View {
         .labelsHidden()
     }
 
+    /// Red is the worse value: for the resting heart rate that is the higher one.
+    @ViewBuilder
+    private var effectDots: some View {
+        LegendDot(color: .harm, text: metric.higherIsBetter ? "niedriger" : "höher")
+        LegendDot(color: .help, text: metric.higherIsBetter ? "höher" : "niedriger")
+    }
+
     private var legend: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(metric.comparisonTitle)
             HStack(spacing: 14) {
-                LegendDot(color: .harm, text: metric.higherIsBetter ? "niedriger" : "höher")
-                LegendDot(color: .help, text: metric.higherIsBetter ? "höher" : "niedriger")
+                effectDots
                 HStack(spacing: 5) { Circle().strokeBorder(Color.secondary, lineWidth: 2).frame(width: 10, height: 10); Text("unsicher") }
                 HStack(spacing: 5) { Capsule().fill(.secondary.opacity(0.6)).frame(width: 16, height: 3); Text("Bereich") }
             }
@@ -213,18 +237,23 @@ struct JournalInsightsView: View {
 
     private var tick: Double { (axisSpan * 2 / 3 / 5).rounded() * 5 }
 
+    /// Narrow layout: the labels over the whiskers, room for value and chevron behind them.
     private func axis(width: CGFloat) -> some View {
         HStack(spacing: 10) {
             Spacer(minLength: 0)
-            ZStack {
-                Text(Format.signedInt(-tick)).offset(x: -width * tick / axisSpan / 2)
-                Text("0")
-                Text(Format.signedInt(tick)).offset(x: width * tick / axisSpan / 2)
-            }
-            .font(.caption2).foregroundStyle(.secondary)
-            .frame(width: width)
+            axisLabels(width: width)
             Color.clear.frame(width: 36 + 10 + 10, height: 1)
         }
+    }
+
+    private func axisLabels(width: CGFloat) -> some View {
+        ZStack {
+            Text(Format.signedInt(-tick)).offset(x: -width * tick / axisSpan / 2)
+            Text("0")
+            Text(Format.signedInt(tick)).offset(x: width * tick / axisSpan / 2)
+        }
+        .font(.caption2).foregroundStyle(.secondary)
+        .frame(width: width)
     }
 
     private func row(_ impact: TagImpact, insights: JournalInsights) -> some View {
