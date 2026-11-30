@@ -9,6 +9,14 @@ struct JournalInsightsView: View {
     /// Mac: the tag shown next to the list.
     @State private var selection: TagKey?
     @State private var width: CGFloat = 0
+    /// Wide layout: room for "−25" in the value column, which the iPad sets in a larger body font than the Mac.
+    @ScaledMetric(relativeTo: .body) private var valueWidth: CGFloat = Self.baseValueWidth
+
+    #if os(macOS)
+    private static let baseValueWidth: CGFloat = 30
+    #else
+    private static let baseValueWidth: CGFloat = 36
+    #endif
 
     private static let metrics: [ImpactMetric] = [.recovery, .hrv, .restingHeartRate, .sleepDuration]
 
@@ -88,7 +96,7 @@ struct JournalInsightsView: View {
                             Spacer(minLength: 0)
                             Text("mit / ohne").frame(width: 58)
                             axisLabels(width: 172)
-                            Color.clear.frame(width: 30, height: 1)
+                            Color.clear.frame(width: valueWidth, height: 1)
                         }
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
@@ -296,7 +304,7 @@ struct JournalInsightsView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Text("\(impact.withCount) / \(impact.withoutCount)").font(.caption).foregroundStyle(.secondary).frame(width: 58)
             ImpactWhisker(impact: impact, span: axisSpan, higherIsBetter: metric.higherIsBetter, dot: 12).frame(width: 172, height: 32)
-            value(impact).frame(width: 30, alignment: .trailing)
+            value(impact).frame(width: valueWidth, alignment: .trailing)
         }
         .padding(.horizontal, 8)
         .frame(height: 32)
