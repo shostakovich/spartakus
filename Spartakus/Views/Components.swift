@@ -136,6 +136,16 @@ extension TrainingSuggestion {
     }
 }
 
+extension Course {
+    var label: String {
+        switch self {
+        case .build: "Fitter werden"
+        case .maintain: "Fitness halten"
+        case .pause: "Ruhepause"
+        }
+    }
+}
+
 extension TrainingIntent {
     var label: String {
         switch self {

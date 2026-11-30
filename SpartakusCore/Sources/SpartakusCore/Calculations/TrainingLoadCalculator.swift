@@ -46,12 +46,17 @@ public struct TrainingLoadConfig: Codable, Sendable, Hashable {
     public var acwrChronicDays = 28.0
     public var minimumHistoryDaysForACWR = 21
     public var minimumChronicLoad = 5.0
+    /// Legacy: the weekly load target follows the course now (DECISIONS.md, 12). Still encoded, because older app
+    /// versions decode the synced settings strictly.
     public var weeklyProgression = 1.05
 
     public init() {}
 }
 
 public struct WeeklyLoadGoal: Hashable, Sendable {
+    /// The target of a week while the fitness is small, before the course.
+    public static let minimumLoad = 300.0
+
     public var weekStart: LocalDate
     public var load: Double
     public var target: Double
@@ -87,15 +92,15 @@ public struct TrainingLoadCalculator: Sendable {
         }
     }
 
-    /// Weekly target grows the load the current fitness can carry by `weeklyProgression`.
-    public func weeklyGoal(_ points: [TrainingLoadPoint], today: LocalDate) -> WeeklyLoadGoal {
+    /// The load the current fitness can carry in a week, scaled by the course.
+    public func weeklyGoal(_ points: [TrainingLoadPoint], today: LocalDate, course: Course = .maintain) -> WeeklyLoadGoal {
         let weekStart = today.startOfWeek
         let week = points.filter { $0.day >= weekStart && $0.day <= today }
         let ctlAtWeekStart = points.last { $0.day < weekStart }?.ctl ?? points.first?.ctl ?? 0
         return WeeklyLoadGoal(
             weekStart: weekStart,
             load: week.map(\.trimp).reduce(0, +),
-            target: max(ctlAtWeekStart * 7 * config.weeklyProgression, 300)
+            target: max(ctlAtWeekStart * 7, WeeklyLoadGoal.minimumLoad) * course.factor
         )
     }
 }

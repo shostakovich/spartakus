@@ -88,4 +88,82 @@ struct MetricsEngineTests {
         #expect(dashboard.bounds.resting == 51)
         #expect((dashboard.target?.range.lowerBound ?? 0) > 0)
     }
+
+    // MARK: Target
+
+    private func nights(tonight hrv: Double = 51, lowestHR: Double = 51) -> [NightlyRecovery] {
+        [Fixtures.night(.ouraAPI, day.description, hrv: hrv, lowestHR: lowestHR)]
+            + (1...40).map { Fixtures.night(.ouraAPI, day.adding(days: -$0).description, hrv: 50 + Double($0 % 4), lowestHR: 50 + Double($0 % 3)) }
+    }
+
+    private func target(engine: MetricsEngine? = nil, nights: [NightlyRecovery]? = nil, loadDays: Int = 40,
+                        workouts: [Workout] = [], heartRates: [HeartRateSample] = []) throws -> ExertionTarget {
+        let loads = (1...loadDays).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
+        return try #require((engine ?? self.engine).dashboard(day: day, workouts: workouts, heartRates: heartRates, overrides: [],
+                                                             nights: nights ?? self.nights(), loads: loads).target)
+    }
+
+    @Test func theTargetStartsFromYesterdaysFitness() throws {
+        let target = try target()
+        let ctl = TrainingLoadCalculator().series((1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }, through: day)
+            .last { $0.day < day }!.ctl
+
+        #expect(abs(try #require(target.usualExertion) - ExertionScale().exertion(fromTRIMP: ctl)) < 1e-9)
+    }
+
+    @Test(arguments: [(19, false), (20, true)])
+    func theFitnessCountsFromThreeWeeksOfHistory(loadDays: Int, personal: Bool) throws {
+        let dashboard = engine.dashboard(day: day, workouts: [], heartRates: [], overrides: [], nights: nights(),
+                                         loads: (1...loadDays).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) })
+        let target = try #require(dashboard.target)
+        let fixed = TargetExertionAdvisor(calculator: ExertionCalculator(bounds: bounds))
+            .target(recovery: dashboard.recovery.score?.value, usualRecovery: nil, fitness: nil, acwr: nil, currentExertion: 0)
+
+        #expect((target.usualExertion != nil) == personal)
+        #expect((target.range == fixed.range) == !personal)
+    }
+
+    @Test func tooFewScoredDaysTakeTheDefaultUsualTagesform() throws {
+        // 20 nights back: only the six days before have the 14 nights a score needs.
+        let loads = (1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
+        let dashboard = engine.dashboard(day: day, workouts: [], heartRates: [], overrides: [], nights: Array(nights().prefix(21)), loads: loads)
+        let yesterday = try #require(TrainingLoadCalculator().series(loads, through: day).last { $0.day < day })
+        let expected = TargetExertionAdvisor(calculator: ExertionCalculator(bounds: bounds)).target(
+            recovery: try #require(dashboard.recovery.score?.value), usualRecovery: TargetExertionAdvisor.defaultUsualRecovery,
+            fitness: yesterday.ctl, acwr: yesterday.acwrBand, currentExertion: 0)
+
+        #expect(try #require(dashboard.target).range == expected.range)
+    }
+
+    @Test func todaysTrainingDoesNotTurnTheACWRHigh() throws {
+        let ride = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T06:00:00Z", "2026-11-20T12:00:00Z")
+        let hr = samples(.appleWatch, from: "2026-11-20T06:00:00Z", minutes: 360, every: 5, bpm: 175, prefix: "w")
+        let loads = (1...40).map { DailyLoad(day: day.adding(days: -$0), trimp: 120) }
+        let dashboard = engine.dashboard(day: day, workouts: [ride], heartRates: hr, overrides: [], nights: nights(), loads: loads)
+
+        #expect(dashboard.load?.acwrBand == .high)
+        #expect(try #require(dashboard.target).range == target().range)
+    }
+
+    @Test func aPoorNightLowersTheTarget() throws {
+        let usual = try target(), poor = try target(nights: nights(tonight: 30, lowestHR: 60))
+
+        #expect(poor.range.upperBound < usual.range.upperBound)
+    }
+
+    @Test func todaysTrainingDoesNotMoveTheTarget() throws {
+        let ride = Fixtures.workout(.appleWatch, "w", "cycling", "2026-11-20T08:00:00Z", "2026-11-20T10:00:00Z")
+        let hr = samples(.appleWatch, from: "2026-11-20T08:00:00Z", minutes: 120, every: 5, bpm: 150, prefix: "w")
+
+        #expect(try target(workouts: [ride], heartRates: hr).range == target().range)
+    }
+
+    @Test func theCourseComesFromTheSettings() throws {
+        var settings = MetricsSettings()
+        settings.course = .pause
+        let pause = try target(engine: MetricsEngine(settings: settings, timeZone: Fixtures.utc))
+
+        #expect(pause.intent == .recover)
+        #expect(pause.range.upperBound < (try target()).range.lowerBound)
+    }
 }
