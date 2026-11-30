@@ -316,6 +316,7 @@ struct NeedLegend: View {
 // MARK: Target exertion
 
 struct ExertionTargetCard: View {
+    @Environment(AppModel.self) private var model
     let dashboard: Dashboard
     let target: ExertionTarget
     let exertion: Double
@@ -353,10 +354,36 @@ struct ExertionTargetCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .top) { Divider() }
             }
+            courseRow
             if dashboard.phase?.isBetaBlocker == true {
                 Text("Fühlt sich die Einheit härter an, als der Puls sagt: lieber nach Gefühl.").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// The course sets how far the target reaches beyond the usual day; the usual day is the fitness.
+    private var courseRow: some View {
+        let course = Binding(get: { model.settings.metrics.course }, set: { course in Task { await model.set(course: course) } })
+        return HStack(alignment: .firstTextBaseline) {
+            Menu {
+                Picker("Kurs", selection: course) {
+                    ForEach(Course.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Kurs: \(course.wrappedValue.label)")
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                }
+            }
+            .fixedSize()
+            Spacer()
+            if let usual = target.usualExertion {
+                Text("üblich \(Format.exertion(usual))").foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .font(.subheadline)
+        .padding(.top, 10)
+        .overlay(alignment: .top) { Divider() }
     }
 
     /// "65–85" as in the ring.

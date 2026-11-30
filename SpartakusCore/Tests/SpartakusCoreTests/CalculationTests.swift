@@ -144,73 +144,165 @@ struct TrainingLoadTests {
         #expect(goal.load == 300)
         #expect(goal.target > 300)
     }
+
+    @Test func weeklyGoalFollowsTheCourse() {
+        let monday = LocalDate(year: 2026, month: 11, day: 23)
+        let points = calculator.series((-60...0).map { DailyLoad(day: monday.adding(days: $0), trimp: 100) })
+        let goal = { (course: Course) in calculator.weeklyGoal(points, today: monday, course: course).target }
+
+        #expect(abs(goal(.build) - goal(.maintain) * 1.1) < 1e-9)
+        #expect(abs(goal(.pause) - goal(.maintain) * 0.5) < 1e-9)
+        #expect(goal(.maintain) > 300)
+    }
 }
 
 @Suite("Target exertion")
 struct TargetExertionTests {
     let advisor = TargetExertionAdvisor(calculator: ExertionCalculator(bounds: HeartRateBounds(max: 185, resting: 50)))
+    /// A fitness whose Beanspruchung is 50.
+    let fitness = ExertionScale().trimp(forExertion: 50)
 
-    @Test func greenRecoveryPushes() throws {
-        let target = advisor.target(recovery: .green, acwr: .sweetSpot, currentExertion: 20)
+    private func target(_ recovery: Double?, usual: Double? = 85, fitness: Double?? = nil, acwr: ACWRBand? = .sweetSpot,
+                        course: Course = .maintain, current: Double = 0) -> ExertionTarget {
+        advisor.target(recovery: recovery, usualRecovery: usual, fitness: fitness ?? self.fitness, acwr: acwr, course: course,
+                       currentExertion: current)
+    }
 
-        #expect(target.intent == .push)
-        #expect(target.range == 65...85)
+    @Test func theUsualTagesformTargetsTheUsualBeanspruchung() throws {
+        let target = target(85)
+
+        #expect(target.range == 43...57)
+        #expect(target.intent == .maintain)
+        #expect(abs(try #require(target.usualExertion) - 50) < 0.001)
+    }
+
+    @Test(arguments: [(10.0, 1.1), (0, 1), (-10, 0.8), (-20, 0.6), (-35, 0.3), (-50, 0.3), (40, 1.3)])
+    func formFactor(difference: Double, factor: Double) {
+        #expect(abs(TargetExertionAdvisor.formFactor(difference) - factor) < 1e-9)
+    }
+
+    @Test func theTargetFollowsTheTagesformWithoutSteps() {
+        let middle = { (recovery: Double) in
+            let range = self.target(recovery).range
+            return (range.lowerBound + range.upperBound) / 2
+        }
+
+        #expect((0...1).contains(middle(70) - middle(69)))
+        #expect(middle(95) > middle(72))
+        #expect(middle(50) < middle(65))
+    }
+
+    @Test func theCourseScalesTheTarget() {
+        let build = target(85, course: .build), maintain = target(85), pause = target(85, course: .pause)
+
+        #expect(build.range.lowerBound > maintain.range.lowerBound)
+        #expect(pause.range.upperBound < maintain.range.lowerBound)
+        #expect(build.intent == .push)
+        #expect(pause.intent == .recover)
+    }
+
+    @Test func buildingSuggestsASession() throws {
+        let target = target(85, course: .build, current: 20)
+
         guard case let .zoneSession(minutes, zone) = target.suggestion else { Issue.record("expected session"); return }
         #expect(minutes >= 10 && minutes % 5 == 0)
         #expect(zone == 2 || zone == 3)
     }
 
-    @Test func redRecoveryRecovers() {
-        let target = advisor.target(recovery: .red, acwr: .sweetSpot, currentExertion: 10)
+    @Test func aRedDayRecoversWhateverTheCourse() {
+        let target = target(50, course: .build, current: 0)
 
         #expect(target.intent == .recover)
-        #expect(target.range == 20...45)
         #expect(target.suggestion == .activeRecovery(minutes: 30))
     }
 
-    @Test func highACWROverridesGreenRecovery() {
-        let target = advisor.target(recovery: .green, acwr: .high, currentExertion: 40)
+    @Test func highACWRBrakesToTheBreak() {
+        let target = target(85, acwr: .high, course: .build, current: 40)
 
         #expect(target.intent == .recover)
-        #expect(target.range == 30...50)
+        #expect(target.range == self.target(85, course: .pause).range)
         #expect(target.suggestion == .rest)
     }
 
-    @Test func cautionACWRDampensPush() {
-        let target = advisor.target(recovery: .green, acwr: .caution, currentExertion: 0)
-
-        #expect(target.intent == .maintain)
-        #expect(target.range == 55...75)
+    @Test func highACWRDuringABreakStaysABreak() {
+        #expect(target(85, acwr: .high, course: .pause).range == target(85, course: .pause).range)
     }
 
-    @Test func lowACWRWithGreenAddsLoad() {
-        #expect(advisor.target(recovery: .green, acwr: .low, currentExertion: 0).range == 70...90)
+    @Test func withoutATagesformTheFitnessCountsAsItIs() {
+        #expect(target(nil).range == target(85).range)
     }
 
-    @Test func highACWROnARedDayAsksForLeast() {
-        #expect(advisor.target(recovery: .red, acwr: .high, currentExertion: 0).range == 20...40)
+    @Test func theTargetStaysOnTheScale() {
+        let target = target(100, fitness: .some(ExertionScale().trimp(forExertion: 99)), course: .build)
+
+        #expect(target.range.upperBound == ExertionScale.maximum)
+        #expect(target.range.lowerBound < target.range.upperBound)
     }
 
-    @Test func withoutARecoveryScoreTheTargetIsModerate() {
-        let target = advisor.target(recovery: nil, acwr: nil, currentExertion: 0)
+    @Test(arguments: [ACWRBand.caution, .low, nil])
+    func otherACWRBandsNoLongerShift(band: ACWRBand?) {
+        #expect(target(80, acwr: band).range == target(80).range)
+    }
+
+    @Test(arguments: [0.0, 5])
+    func aSmallFitnessStillAsksForSomething(fitness: Double) {
+        let target = target(65, fitness: .some(fitness), current: 0)
+
+        #expect(target.range.lowerBound > 0)
+        #expect(target.range == self.target(65, fitness: .some(TargetExertionAdvisor.minimumFitness)).range)
+        #expect(target.suggestion != .targetReached)
+    }
+
+    @Test func withoutAUsualTagesformTheDefaultCounts() {
+        #expect(target(80, usual: nil).range == target(80, usual: TargetExertionAdvisor.defaultUsualRecovery).range)
+    }
+
+    @Test(arguments: [(80.0, 65.0...85.0), (65, 50...65), (50, 20...45)])
+    func aShortHistoryKeepsTheFixedRanges(recovery: Double, range: ClosedRange<Double>) {
+        let target = target(recovery, fitness: .some(nil))
+
+        #expect(target.range == range)
+        #expect(target.usualExertion == nil)
+    }
+
+    @Test func aShortHistoryWithoutAScoreIsModerate() {
+        let target = target(nil, fitness: .some(nil), acwr: nil)
 
         #expect(target.intent == .maintain)
         #expect(target.range == 40...55)
     }
 
+    @Test func aShortHistoryStillFollowsTheCourse() {
+        #expect(target(80, fitness: .some(nil), course: .pause).range.upperBound < 65)
+    }
+
     @Test func aValueShownAsTheUpperBoundIsStillWithinTheTarget() {
-        let target = advisor.target(recovery: .red, acwr: nil, currentExertion: 0)
+        let target = target(50, fitness: .some(nil), acwr: nil)
 
         #expect(!target.isExceeded(by: 45.9))
         #expect(target.isExceeded(by: 46))
     }
 
     @Test func reachedTargetSaysSo() {
-        #expect(advisor.target(recovery: .yellow, acwr: nil, currentExertion: 62).suggestion == .targetReached)
+        #expect(target(65, fitness: .some(nil), acwr: nil, current: 62).suggestion == .targetReached)
+    }
+
+    @Test func theCourseIsSyncedWithTheSettingsAndOlderOnesHold() throws {
+        var settings = MetricsSettings()
+        settings.course = .pause
+        #expect(try JSONDecoder().decode(MetricsSettings.self, from: JSONEncoder().encode(settings)).course == .pause)
+
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as? [String: Any])
+        json["course"] = nil
+        #expect(try JSONDecoder().decode(MetricsSettings.self, from: JSONSerialization.data(withJSONObject: json)).course == .maintain)
+        json["course"] = "sabbatical"
+        let unknown = try JSONDecoder().decode(MetricsSettings.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(unknown.course == .maintain)
+        #expect(unknown.medication == settings.medication)
     }
 
     @Test func smallGapNeedsShortZoneTwoSession() {
-        guard case let .zoneSession(minutes, zone) = advisor.target(recovery: .yellow, acwr: nil, currentExertion: 43).suggestion else {
+        guard case let .zoneSession(minutes, zone) = target(65, fitness: .some(nil), acwr: nil, current: 43).suggestion else {
             Issue.record("expected session"); return
         }
         #expect(zone == 2)

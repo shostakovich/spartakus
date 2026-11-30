@@ -113,17 +113,27 @@ struct TrainingLoadView: View {
         }
     }
 
+    private var weeklyNote: String {
+        let course = model.settings.metrics.course
+        let percent = Int((abs(course.factor - 1) * 100).rounded())
+        let week = switch course.factor {
+        case 1: "Deine übliche Woche"
+        case 1...: "Deine übliche Woche plus \(percent) %"
+        default: "Deine übliche Woche minus \(percent) %"
+        }
+        return "\(week), abgeleitet aus deiner Fitness – Kurs: \(course.label)."
+    }
+
     /// The load target as a band, like every other progress in the app.
     private func weeklyCard(_ goal: WeeklyLoadGoal) -> some View {
-        let more = Int(((model.settings.metrics.load.weeklyProgression - 1) * 100).rounded())
-        return Panel(spacing: 8) {
+        Panel(spacing: 8) {
             PanelHeader(title: "Belastungsziel", detail: "diese Woche")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(Int((goal.progress * 100).rounded())) %").font(.title2.bold()).fontDesign(.rounded).monospacedDigit()
                 Text("\(Format.number(goal.load)) von \(Format.number(goal.target)) Anstrengung").font(.subheadline).foregroundStyle(.secondary)
             }
             LoadBand(fraction: goal.progress)
-            Text("Deine übliche Woche plus \(more) %, abgeleitet aus deiner Fitness.").font(.caption).foregroundStyle(.secondary)
+            Text(weeklyNote).font(.caption).foregroundStyle(.secondary)
         }
     }
 }

@@ -637,7 +637,7 @@ final class AppModel {
             dailyExertion = Dictionary(stored.map { ($0.load.day, $0.exertion) }, uniquingKeysWith: { _, last in last })
             let calculator = TrainingLoadCalculator(config: engine.settings.load)
             loadSeries = calculator.series(stored.map(\.load), through: today)
-            weeklyGoal = calculator.weeklyGoal(loadSeries, today: today)
+            weeklyGoal = calculator.weeklyGoal(loadSeries, today: today, course: engine.settings.course)
             workoutPeaks = try await store.workoutPeaks()
             recentNights = engine.resolvedNights(try await store.nights(from: today.adding(days: -62), through: today))
             let vitals = try await store.vitals(from: selectedDay.adding(days: -31), through: selectedDay)
@@ -894,6 +894,15 @@ final class AppModel {
         }
     }
 
+    /// The course only scales the target and the weekly load target: share it and refresh, nothing to recompute.
+    func set(course: Course) async {
+        guard settings.metrics.course != course else { return }
+        settings.metrics.course = course
+        appliedMetrics.course = course
+        cloudSettings?.push(metrics: settings.metrics)
+        await refresh()
+    }
+
     /// Settings changed on this device: share them and recompute.
     func metricsChanged() async {
         guard appliedMetrics != settings.metrics else { return }
@@ -905,11 +914,14 @@ final class AppModel {
 
     private func pullCloudSettings() async {
         guard let cloudSettings else { return }
-        var changed = false
+        var changed = false, courseChanged = false
         if let remote = cloudSettings.remoteMetrics, remote != settings.metrics {
+            var sameCourse = remote
+            sameCourse.course = appliedMetrics.course
+            changed = sameCourse != appliedMetrics
+            courseChanged = !changed
             settings.metrics = remote
             appliedMetrics = remote
-            changed = true
         }
         do {
             if try await store.mergeOverrides(cloudSettings.remoteOverrides) { changed = true }
@@ -944,6 +956,10 @@ final class AppModel {
             await refreshStale()
         } else if journalChanged {
             staleJournal = true
+            await refreshStale()
+        }
+        if courseChanged && !changed {
+            staleScreen = true
             await refreshStale()
         }
     }

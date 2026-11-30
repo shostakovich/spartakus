@@ -8,11 +8,13 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
     public var recovery = RecoveryConfig()
     public var load = TrainingLoadConfig()
     public var medication = MedicationSettings()
+    /// Only scales the target and the weekly load target; nothing cached depends on it.
+    public var course = Course.maintain
 
     public init() {}
 
     enum CodingKeys: String, CodingKey {
-        case profile, workoutPriority, nightlyPriority, trimp, recovery, load, medication
+        case profile, workoutPriority, nightlyPriority, trimp, recovery, load, medication, course
     }
 
     /// Settings saved by older versions lack newer fields; those get their defaults.
@@ -26,6 +28,7 @@ public struct MetricsSettings: Codable, Sendable, Hashable {
         recovery = try container.decodeIfPresent(RecoveryConfig.self, forKey: .recovery) ?? defaults.recovery
         load = try container.decodeIfPresent(TrainingLoadConfig.self, forKey: .load) ?? defaults.load
         medication = try container.decodeIfPresent(MedicationSettings.self, forKey: .medication) ?? defaults.medication
+        course = (try? container.decodeIfPresent(Course.self, forKey: .course)) ?? defaults.course
     }
 }
 
@@ -130,8 +133,21 @@ public struct MetricsEngine: Sendable {
         self.trainingConfig = trainingConfig
     }
 
-    /// Days of nights a dashboard needs: the baseline of the oldest day of the HRV status chart.
-    public var nightHistoryDays: Int { settings.recovery.baselineDays + readinessConfig.hrvStatusHistoryDays + 1 }
+    static let usualRecoveryDays = 28
+    static let minimumUsualRecoveryDays = 7
+
+    /// Days of nights a dashboard needs: the baseline of the oldest day of the HRV status chart or the usual Tagesform.
+    public var nightHistoryDays: Int {
+        settings.recovery.baselineDays + max(readinessConfig.hrvStatusHistoryDays, Self.usualRecoveryDays) + 1
+    }
+
+    /// The median Tagesform of the days before `day`, once enough of them have a score.
+    func usualRecovery(before day: LocalDate, inputs: RecoveryInputs, calculator: RecoveryCalculator) -> Double? {
+        let scores = (1...Self.usualRecoveryDays).compactMap {
+            calculator.recovery(for: day.adding(days: -$0), inputs: inputs, medication: settings.medication).score?.value
+        }
+        return scores.count >= Self.minimumUsualRecoveryDays ? median(scores) : nil
+    }
 
     /// Exertion per day from cached loads.
     public func exertions(_ loads: [DailyLoad]) -> [LocalDate: Double] {
@@ -330,13 +346,18 @@ public struct MetricsEngine: Sendable {
         let segment = schedule.segment(on: day)
         let night = resolved.first { $0.night == day }
 
-        let series = hasDayValues ? TrainingLoadCalculator(config: settings.load).series(history, through: day) : []
+        let loadConfig = settings.load
+        let series = hasDayValues ? TrainingLoadCalculator(config: loadConfig).series(history, through: day) : []
         let loadPoint = series.last { $0.day == day }
-        // Yesterday's ACWR, so the target holds still while the day's trainings come in.
-        let acwr = series.last { $0.day < day }?.acwrBand
+        // Yesterday's load, so the target holds still while the day's trainings come in.
+        let yesterday = series.last { $0.day < day }
+        let fitness = series.count >= loadConfig.minimumHistoryDaysForACWR ? yesterday?.ctl : nil
 
         let target = dayExertion.map {
-            TargetExertionAdvisor(calculator: exertionCalculator(bounds)).target(recovery: recovery.score?.zone, acwr: acwr, currentExertion: $0.exertion)
+            TargetExertionAdvisor(calculator: exertionCalculator(bounds)).target(
+                recovery: recovery.score?.value,
+                usualRecovery: fitness == nil ? nil : usualRecovery(before: day, inputs: inputs, calculator: calculator),
+                fitness: fitness, acwr: yesterday?.acwrBand, course: settings.course, currentExertion: $0.exertion)
         }
 
         return Dashboard(
