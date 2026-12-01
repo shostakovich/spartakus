@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: swift
+    directory: "/SpartakusStore"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      swift:
+        patterns: ["*"]
+        update-types: [minor, patch]
